@@ -655,6 +655,16 @@ private fun AndroidTvRemoteContent(
                             )
                         }
                     } else {
+                        val voiceSupported by client.voiceSupported.collectAsState()
+                        if (isPaired && voiceSupported &&
+                            connectionState is AndroidTvClient.ConnectionState.Connected
+                        ) {
+                            VoiceMicButton(
+                                client = client,
+                                bigEndian = prefs.getBoolean("pref_android_tv_voice_big_endian", true),
+                                onFeedback = { vibrate() },
+                            )
+                        }
                         if (dpadMode == 1) {
                             IconButton(onClick = { showTouchpad = !showTouchpad }) {
                                 Icon(

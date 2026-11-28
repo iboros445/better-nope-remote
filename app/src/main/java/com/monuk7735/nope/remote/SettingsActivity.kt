@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote
 
+import androidx.compose.material.icons.outlined.Mic
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -237,6 +238,25 @@ class SettingsActivity : ComponentActivity() {
                                 value = volumeKeyControl,
                                 onValueChange = {
                                     viewModel.androidTvVolumeKeysSettingsValue.value = it
+                                    viewModel.saveSettings(applicationContext)
+                                },
+                            )
+
+                            val voiceBigEndian by viewModel
+                                .androidTvVoiceBigEndianSettingsValue
+                                .observeAsState(true)
+
+                            SwitchPreference(
+                                title = "Voice: big-endian audio",
+                                summary = if (voiceBigEndian) {
+                                    "On (default). If the TV shows the voice screen but hears nothing, turn this off."
+                                } else {
+                                    "Off: little-endian audio. If the TV shows the voice screen but hears nothing, turn this on."
+                                },
+                                icon = Icons.Outlined.Mic,
+                                value = voiceBigEndian,
+                                onValueChange = {
+                                    viewModel.androidTvVoiceBigEndianSettingsValue.value = it
                                     viewModel.saveSettings(applicationContext)
                                 },
                             )

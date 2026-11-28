@@ -12,6 +12,7 @@
 | **Long-press**: hold OK / Back / Home, any custom-layout button, or the touchpad to send a real held key (START_LONG ... END_LONG). | 2026-11-28 |
 | **Auto-reconnect**: reconnects automatically when the app is opened or brought back to the foreground, and keeps retrying while the remote is on screen. | 2026-11-28 |
 | Separate app ID (`io.github.iboros445.betternoperemote`) and name, so it installs next to the original. | 2026-11-28 |
+| **Voice search with the phone mic**: hold the 🎤 button (or tap to start / tap to send) to talk to the TV's Assistant. Audio is streamed over the remote protocol (16-bit mono 8 kHz); a setting switches the byte order for TVs that hear nothing. Verified on an ODROID-N2+ running Android TV Remote Service 7.x, which needs big-endian audio. | 2026-11-28 |
 
 ### Install
 

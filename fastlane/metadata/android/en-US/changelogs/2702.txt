@@ -1,0 +1,2 @@
+- Voice search with your phone's microphone: hold the mic button to talk to your TV's Assistant (or tap to start, tap to send)
+- New setting: voice audio byte order, for TVs that hear nothing

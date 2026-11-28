@@ -13,6 +13,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
 
@@ -36,6 +38,15 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         const val FEATURE_POWER = 32 // 2^5
         const val FEATURE_VOLUME = 64 // 2^6
         const val FEATURE_APP_LINK = 512 // 2^9
+
+        /** Voice audio is sent in chunks of at most 20 KB; larger ones make the TV drop the connection. */
+        const val VOICE_CHUNK_MAX_BYTES = 20 * 1024
+
+        /** Some TVs (e.g. Shield) reject chunks smaller than 8 KB, so shorter ones are zero-padded. */
+        const val VOICE_CHUNK_MIN_BYTES = 8 * 1024
+
+        /** How long to wait for the TV to answer KEYCODE_SEARCH with remote_voice_begin. */
+        const val VOICE_BEGIN_TIMEOUT_MS = 2_500L
 
         const val SUPPORTED_FEATURES =
             FEATURE_PING or FEATURE_KEY or FEATURE_IME or FEATURE_VOICE or
@@ -126,6 +137,13 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
 
     @Volatile
     private var isExplicitDisconnect: Boolean = false
+
+    /** True when the TV accepted the voice feature in remote_configure. */
+    private val _voiceSupported = MutableStateFlow(false)
+    val voiceSupported: StateFlow<Boolean> = _voiceSupported.asStateFlow()
+
+    @Volatile
+    private var pendingVoiceBegin: CompletableDeferred<Int>? = null
 
     fun connect(host: String, port: Int = 6466) {
         isExplicitDisconnect = false
@@ -256,6 +274,7 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
             } else {
                 SUPPORTED_FEATURES
             }
+            _voiceSupported.value = activeFeatures and FEATURE_VOICE != 0
             val reply = Remotemessage.RemoteMessage.newBuilder()
                 .setRemoteConfigure(
                     Remotemessage.RemoteConfigure.newBuilder()
@@ -302,6 +321,13 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
             if (msg.remoteImeKeyInject.hasAppInfo()) {
                 _currentApp.value = msg.remoteImeKeyInject.appInfo.appPackage
             }
+        } else if (msg.hasRemoteVoiceBegin()) {
+            val pending = pendingVoiceBegin
+            if (pending != null) {
+                pending.complete(msg.remoteVoiceBegin.sessionId)
+            } else {
+                Log.d(TAG, "Ignoring remote_voice_begin: no voice session was requested")
+            }
         } else if (msg.hasRemoteSetVolumeLevel()) {
             val vol = msg.remoteSetVolumeLevel
             _volumeState.value = VolumeState(
@@ -328,6 +354,87 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
                     .build()
                 VarintFraming.sendFramedMessage(keyMsg.toByteArray(), out)
             } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Start a voice session: sends KEYCODE_SEARCH, waits for the TV's remote_voice_begin and
+     * echoes it back (the protocol requires that before audio). Returns the session id, or
+     * null if the TV did not open a session in time (voice unsupported / Assistant busy).
+     * Must be called from a background thread or coroutine.
+     */
+    suspend fun startVoice(): Int? {
+        val out = outputStream ?: return null
+        val deferred = CompletableDeferred<Int>()
+        pendingVoiceBegin = deferred
+        try {
+            val search = Remotemessage.RemoteMessage.newBuilder()
+                .setRemoteKeyInject(
+                    Remotemessage.RemoteKeyInject.newBuilder()
+                        .setKeyCode(Remotemessage.RemoteKeyCode.KEYCODE_SEARCH)
+                        .setDirection(Remotemessage.RemoteDirection.SHORT),
+                )
+                .build()
+            VarintFraming.sendFramedMessage(search.toByteArray(), out)
+            val sessionId = withTimeoutOrNull(VOICE_BEGIN_TIMEOUT_MS) { deferred.await() }
+                ?: return null
+            val begin = Remotemessage.RemoteMessage.newBuilder()
+                .setRemoteVoiceBegin(
+                    Remotemessage.RemoteVoiceBegin.newBuilder().setSessionId(sessionId),
+                )
+                .build()
+            VarintFraming.sendFramedMessage(begin.toByteArray(), out)
+            return sessionId
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not start voice session", e)
+            return null
+        } finally {
+            pendingVoiceBegin = null
+        }
+    }
+
+    /**
+     * Send 16-bit mono 8 kHz PCM audio for an open voice session (byte order as the TV
+     * expects it). Splits into <= 20 KB chunks and pads short chunks to 8 KB.
+     * Returns false if the connection is gone. Call from a background thread.
+     */
+    fun sendVoiceAudio(sessionId: Int, pcm: ByteArray): Boolean {
+        val out = outputStream ?: return false
+        return try {
+            var offset = 0
+            while (offset < pcm.size) {
+                val end = minOf(offset + VOICE_CHUNK_MAX_BYTES, pcm.size)
+                var samples = pcm.copyOfRange(offset, end)
+                if (samples.size < VOICE_CHUNK_MIN_BYTES) {
+                    samples = samples.copyOf(VOICE_CHUNK_MIN_BYTES)
+                }
+                val msg = Remotemessage.RemoteMessage.newBuilder()
+                    .setRemoteVoicePayload(
+                        Remotemessage.RemoteVoicePayload.newBuilder()
+                            .setSessionId(sessionId)
+                            .setSamples(com.google.protobuf.ByteString.copyFrom(samples)),
+                    )
+                    .build()
+                VarintFraming.sendFramedMessage(msg.toByteArray(), out)
+                offset = end
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Voice audio send failed", e)
+            false
+        }
+    }
+
+    /** Close a voice session; the TV then runs the search / Assistant request. */
+    fun endVoice(sessionId: Int) {
+        val out = outputStream ?: return
+        try {
+            val msg = Remotemessage.RemoteMessage.newBuilder()
+                .setRemoteVoiceEnd(Remotemessage.RemoteVoiceEnd.newBuilder().setSessionId(sessionId))
+                .build()
+            VarintFraming.sendFramedMessage(msg.toByteArray(), out)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not end voice session", e)
         }
     }
 
