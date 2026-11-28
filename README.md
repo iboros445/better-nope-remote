@@ -1,3 +1,36 @@
+# Better Nope Remote
+
+> **This is a fork of [Nope Remote](https://github.com/monuk7735/nope-remote) by [monuk7735](https://github.com/monuk7735)**,
+> modified by [iboros445](https://github.com/iboros445) starting 2026-11-28. It is distributed under the same
+> [GPLv3 licence](LICENCE); all credit for the original app goes to the Nope Remote authors.
+
+### What's different from Nope Remote
+
+| Change | Date |
+|---|---|
+| **Pairing fix** for newer Android TV / Google TV devices. With Android TV Remote Service 7.x the TV closes an unpaired connection *after* the TLS handshake; Nope Remote showed "Connection Lost" and never offered pairing. | 2026-11-28 |
+| **Long-press**: hold OK / Back / Home, any custom-layout button, or the touchpad to send a real held key (START_LONG ... END_LONG). | 2026-11-28 |
+| **Auto-reconnect**: reconnects automatically when the app is opened or brought back to the foreground, and keeps retrying while the remote is on screen. | 2026-11-28 |
+| Separate app ID (`io.github.iboros445.betternoperemote`) and name, so it installs next to the original. | 2026-11-28 |
+
+### Install
+
+Download the APK from [Releases](https://github.com/iboros445/better-nope-remote/releases), or add this repository
+to [Obtainium](https://github.com/ImranR98/Obtainium) / Discoverium to get updates automatically.
+
+Release APKs are signed with this fork's own key, so they cannot be installed over Nope Remote from F-Droid
+(they are a separate app anyway).
+
+### Note on the IR database
+
+Like upstream, the app downloads IR codes from [irdb](https://github.com/probonopd/irdb) at runtime. Upstream uses irdb
+"under permission"; that permission was granted to the original project and this fork makes no claim that it extends
+here. irdb is not bundled in this repository or in the APK.
+
+---
+
+*The original Nope Remote README follows.*
+
 <img src="fastlane/metadata/android/en-US/images/icon.png" width="160" alt="App icon" align="left" style="border: solid 1px #ddd;"/>
 
 <div>
