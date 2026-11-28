@@ -112,7 +112,23 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
             ConnectionState()
     }
 
-    data class VolumeState(val level: Int = 0, val max: Int = 100, val isMuted: Boolean = false)
+    /** [reported] is false until the TV has sent its volume at least once. */
+    data class VolumeState(
+        val level: Int = 0,
+        val max: Int = 100,
+        val isMuted: Boolean = false,
+        val reported: Boolean = false,
+    )
+
+    /** A text field focused on the TV (from remote_ime_show_request). */
+    data class ImeField(
+        val text: String,
+        val start: Int,
+        val end: Int,
+        val label: String,
+        /** Increments on every request, so the UI can react to repeated requests for the same field. */
+        val requestId: Int,
+    )
 
     private val _connectionState =
         MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
@@ -120,6 +136,15 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
 
     private val _currentApp = MutableStateFlow<String?>(null)
     val currentApp: StateFlow<String?> = _currentApp.asStateFlow()
+
+    /** Whether the TV screen is on (remote_start.started); null until the TV reports it. */
+    private val _isOn = MutableStateFlow<Boolean?>(null)
+    val isOn: StateFlow<Boolean?> = _isOn.asStateFlow()
+
+    /** Last text field the TV asked the remote to type into; null when none is pending. */
+    private val _imeRequest = MutableStateFlow<ImeField?>(null)
+    val imeRequest: StateFlow<ImeField?> = _imeRequest.asStateFlow()
+    private var imeRequestSeq = 0
 
     private val _volumeState = MutableStateFlow(VolumeState())
     val volumeState: StateFlow<VolumeState> = _volumeState.asStateFlow()
@@ -131,6 +156,12 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
 
     @Volatile
     private var imeCounter: Int = 0
+
+    @Volatile
+    private var hasImeCounterFromApp: Boolean = false
+
+    @Volatile
+    private var hasFieldCounterFromField: Boolean = false
 
     @Volatile
     private var fieldCounter: Int = 0
@@ -301,6 +332,7 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
             VarintFraming.sendFramedMessage(reply.toByteArray(), output)
             _connectionState.value = ConnectionState.Connected
         } else if (msg.hasRemoteStart()) {
+            _isOn.value = msg.remoteStart.started
             _connectionState.value = ConnectionState.Connected
         } else if (msg.hasRemotePingRequest()) {
             val reply = Remotemessage.RemoteMessage.newBuilder()
@@ -315,11 +347,33 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         } else if (msg.hasRemoteError()) {
             Log.w(TAG, "Received remote error from TV: value=${msg.remoteError.value}")
         } else if (msg.hasRemoteImeBatchEdit()) {
-            imeCounter = msg.remoteImeBatchEdit.imeCounter
-            fieldCounter = msg.remoteImeBatchEdit.fieldCounter
+            // Fallback only: the counters from the focused app/field are authoritative.
+            if (!hasImeCounterFromApp) imeCounter = msg.remoteImeBatchEdit.imeCounter
+            if (!hasFieldCounterFromField) fieldCounter = msg.remoteImeBatchEdit.fieldCounter
         } else if (msg.hasRemoteImeKeyInject()) {
-            if (msg.remoteImeKeyInject.hasAppInfo()) {
-                _currentApp.value = msg.remoteImeKeyInject.appInfo.appPackage
+            val inject = msg.remoteImeKeyInject
+            if (inject.hasAppInfo()) {
+                _currentApp.value = inject.appInfo.appPackage
+                imeCounter = inject.appInfo.counter
+                hasImeCounterFromApp = imeCounter != 0
+            }
+            if (inject.hasTextFieldStatus()) {
+                fieldCounter = inject.textFieldStatus.counterField
+                hasFieldCounterFromField = fieldCounter != 0
+            }
+        } else if (msg.hasRemoteImeShowRequest()) {
+            if (msg.remoteImeShowRequest.hasRemoteTextFieldStatus()) {
+                val field = msg.remoteImeShowRequest.remoteTextFieldStatus
+                fieldCounter = field.counterField
+                hasFieldCounterFromField = true
+                imeRequestSeq++
+                _imeRequest.value = ImeField(
+                    text = field.value,
+                    start = field.start,
+                    end = field.end,
+                    label = field.label,
+                    requestId = imeRequestSeq,
+                )
             }
         } else if (msg.hasRemoteVoiceBegin()) {
             val pending = pendingVoiceBegin
@@ -334,6 +388,7 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
                 level = vol.volumeLevel,
                 max = vol.volumeMax,
                 isMuted = vol.volumeMuted,
+                reported = true,
             )
         }
     }
@@ -451,6 +506,50 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         }
     }
 
+    /**
+     * Live typing: replace the focused TV text field with [text] (cursor at the end).
+     * Unlike [sendText], empty text is sent too, so deleting everything clears the field.
+     */
+    fun setImeText(text: String) {
+        val out = outputStream ?: return
+        clientScope.launch {
+            try {
+                VarintFraming.sendFramedMessage(
+                    ImeEncoding.batchEditMessage(imeCounter, fieldCounter, text),
+                    out,
+                )
+            } catch (_: Exception) {}
+        }
+    }
+
+    /** The UI has shown (or dismissed) the keyboard for the pending request. */
+    fun clearImeRequest() {
+        _imeRequest.value = null
+    }
+
+    /** Submit the focused TV text field (search / done). */
+    fun sendImeSubmit() {
+        sendKey(Remotemessage.RemoteKeyCode.KEYCODE_ENTER)
+    }
+
+    /**
+     * Open an app on the TV via remote_app_link_launch_request. [link] is an app URL
+     * (e.g. https://www.youtube.com) or `market://launch?id=<package>`.
+     */
+    fun launchApp(link: String) {
+        val out = outputStream ?: return
+        clientScope.launch {
+            try {
+                val msg = Remotemessage.RemoteMessage.newBuilder()
+                    .setRemoteAppLinkLaunchRequest(
+                        Remotemessage.RemoteAppLinkLaunchRequest.newBuilder().setAppLink(link),
+                    )
+                    .build()
+                VarintFraming.sendFramedMessage(msg.toByteArray(), out)
+            } catch (_: Exception) {}
+        }
+    }
+
     fun sendEnter() {
         sendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
     }
@@ -469,6 +568,10 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         } catch (_: Exception) {}
         socket = null
         outputStream = null
+        // Keyboard counters and pending text fields belong to the old connection.
+        _imeRequest.value = null
+        hasImeCounterFromApp = false
+        hasFieldCounterFromField = false
         if (!keepState &&
             _connectionState.value !is ConnectionState.Error &&
             _connectionState.value !is ConnectionState.NeedsPairing
