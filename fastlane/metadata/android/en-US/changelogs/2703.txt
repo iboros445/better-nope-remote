@@ -1,0 +1,6 @@
+- Keyboard opens by itself when a search box is selected on the TV; typing appears on the TV live
+- Fixed keyboard text not reaching the TV (protocol field layout)
+- Now-playing bar: current TV app, standby state, volume slider and mute
+- App launcher: open TV apps with one tap; learns the apps installed on each TV
+- Opens straight into the last used TV
+- Touchpad: faster swipes move further, rest after a swipe to keep scrolling, two-finger tap = Back

@@ -16,8 +16,8 @@ android {
         applicationId = "io.github.iboros445.betternoperemote"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2702
-        versionName = "2.7-better.2"
+        versionCode = 2703
+        versionName = "2.7-better.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
