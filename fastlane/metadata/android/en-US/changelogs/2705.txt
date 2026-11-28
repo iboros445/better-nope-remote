@@ -1,0 +1,2 @@
+- Custom remote layouts: buttons shrink to fit their grid cells instead of overlapping
+- Live remote: explains why it can't be a Live Update (and opens the right settings), offers to add the "TV Remote" Quick Settings tile

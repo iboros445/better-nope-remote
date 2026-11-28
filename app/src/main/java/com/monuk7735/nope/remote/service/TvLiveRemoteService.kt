@@ -181,7 +181,6 @@ class TvLiveRemoteService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(open)
             .setDeleteIntent(servicePending(ACTION_STOP))
@@ -197,7 +196,22 @@ class TvLiveRemoteService : Service() {
     )
 
     private fun notify(notification: Notification) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIFICATION_ID, notification)
+        _liveStatus.value = liveStatusOf(nm, notification)
+    }
+
+    /** Why the notification is (not) a Live Update, so the UI can explain / fix it. */
+    private fun liveStatusOf(nm: NotificationManager, notification: Notification): LiveStatus {
+        if (!nm.areNotificationsEnabled()) return LiveStatus.NOTIFICATIONS_OFF
+        val channel = nm.getNotificationChannel(CHANNEL_ID)
+        if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+            return LiveStatus.NOTIFICATIONS_OFF
+        }
+        if (Build.VERSION.SDK_INT < ANDROID_16) return LiveStatus.UNSUPPORTED
+        if (!nm.canPostPromotedNotifications()) return LiveStatus.NOT_ALLOWED
+        if (!notification.hasPromotableCharacteristics()) return LiveStatus.NOT_PROMOTABLE
+        return LiveStatus.PROMOTED
     }
 
     private fun stopAndForget(): Int {
@@ -206,6 +220,7 @@ class TvLiveRemoteService : Service() {
         session = null
         host = null
         _activeHost.value = null
+        _liveStatus.value = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         return START_NOT_STICKY
@@ -218,10 +233,28 @@ class TvLiveRemoteService : Service() {
         super.onDestroy()
     }
 
+    enum class LiveStatus {
+        /** Shown as a Live Update (status-bar chip). */
+        PROMOTED,
+
+        /** Live Updates are turned off for this app (user or phone setting). */
+        NOT_ALLOWED,
+
+        /** The system says this notification doesn't qualify as a Live Update. */
+        NOT_PROMOTABLE,
+
+        /** Notifications (or this channel) are blocked, so nothing is visible. */
+        NOTIFICATIONS_OFF,
+
+        /** Android older than 16: shown as a normal ongoing notification. */
+        UNSUPPORTED,
+    }
+
     companion object {
         private const val CHANNEL_ID = "LiveTvRemote"
         private const val NOTIFICATION_ID = 4201
         private const val CHIP_MAX_CHARS = 10
+        private const val ANDROID_16 = 36
         private const val RECONNECT_CHECK_MS = 5_000L
         private const val GIVE_UP_AFTER_MS = 10 * 60_000L
 
@@ -237,6 +270,11 @@ class TvLiveRemoteService : Service() {
 
         /** Host the live remote is running for, or null when it is off. */
         val activeHost: StateFlow<String?> = _activeHost.asStateFlow()
+
+        private val _liveStatus = MutableStateFlow<LiveStatus?>(null)
+
+        /** Live Update status of the current notification; null while off. */
+        val liveStatus: StateFlow<LiveStatus?> = _liveStatus.asStateFlow()
 
         /** Must be called while the app is in the foreground (FGS start restrictions). */
         fun start(context: Context, host: String, name: String) {

@@ -1,5 +1,10 @@
 package com.monuk7735.nope.remote.composables
 
+import com.monuk7735.nope.remote.service.TvRemoteTileService
+import android.provider.Settings
+import android.content.Intent
+import android.content.ComponentName
+import android.app.StatusBarManager
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.verticalScroll
@@ -122,6 +127,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val AUTO_RECONNECT_DELAY_MS = 3000L
+private const val PREF_TILE_OFFERED = "pref_quick_settings_tile_offered"
 
 /** Touchpad: rest the finger this long after a swipe to start repeating that direction. */
 private const val TOUCHPAD_REPEAT_DELAY_MS = 350L
@@ -373,6 +379,88 @@ private fun AndroidTvRemoteContent(
     }
     LaunchedEffect(startLiveRemote) {
         if (startLiveRemote && !isLiveRemote) toggleLiveRemote()
+    }
+
+    // Explain when the pinned remote can't be a Live Update, and offer the Quick Settings tile.
+    val liveStatus by TvLiveRemoteService.liveStatus.collectAsState()
+    var liveStatusHandled by remember { mutableStateOf<TvLiveRemoteService.LiveStatus?>(null) }
+    var liveProblem by remember { mutableStateOf<TvLiveRemoteService.LiveStatus?>(null) }
+    fun offerQuickSettingsTile() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (prefs.getBoolean(PREF_TILE_OFFERED, false)) return
+        prefs.edit().putBoolean(PREF_TILE_OFFERED, true).apply()
+        context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
+            ComponentName(context, TvRemoteTileService::class.java),
+            "TV Remote",
+            android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_stat_tv_remote),
+            context.mainExecutor,
+        ) { }
+    }
+    LaunchedEffect(liveStatus, isLiveRemote) {
+        val status = liveStatus
+        if (!isLiveRemote || status == null) {
+            if (!isLiveRemote) liveStatusHandled = null
+            return@LaunchedEffect
+        }
+        if (status == liveStatusHandled) return@LaunchedEffect
+        liveStatusHandled = status
+        when (status) {
+            TvLiveRemoteService.LiveStatus.PROMOTED -> {
+                Toast.makeText(
+                    context,
+                    "Pinned. The live remote shows in the status bar when you leave the app.",
+                    Toast.LENGTH_LONG,
+                ).show()
+                offerQuickSettingsTile()
+            }
+            TvLiveRemoteService.LiveStatus.UNSUPPORTED -> {
+                Toast.makeText(
+                    context,
+                    "Pinned as a notification (Live Updates need Android 16).",
+                    Toast.LENGTH_LONG,
+                ).show()
+                offerQuickSettingsTile()
+            }
+            else -> liveProblem = status
+        }
+    }
+    liveProblem?.let { problem ->
+        val (message, settingsAction) = when (problem) {
+            TvLiveRemoteService.LiveStatus.NOT_ALLOWED ->
+                "Live Updates are turned off for Better Nope Remote, so the remote shows as a normal " +
+                    "notification. Turn on live notifications for the app to get the status-bar chip." to
+                    (if (Build.VERSION.SDK_INT >= 36) Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS else null)
+            TvLiveRemoteService.LiveStatus.NOTIFICATIONS_OFF ->
+                "Notifications are blocked for Better Nope Remote (or its \"Live TV remote\" channel), so " +
+                    "the pinned remote isn't visible." to Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            else ->
+                "This phone says the remote's notification doesn't qualify as a Live Update, so it shows " +
+                    "as a normal notification in the shade. Please report this with your phone model." to null
+        }
+        AlertDialog(
+            onDismissRequest = { liveProblem = null },
+            title = { Text("No Live Update") },
+            text = { Text(message) },
+            confirmButton = {
+                if (settingsAction != null) {
+                    TextButton(onClick = {
+                        liveProblem = null
+                        context.startActivity(
+                            Intent(settingsAction)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }) { Text("Open settings") }
+                } else {
+                    TextButton(onClick = { liveProblem = null }) { Text("OK") }
+                }
+            },
+            dismissButton = if (settingsAction != null) {
+                { TextButton(onClick = { liveProblem = null }) { Text("Not now") } }
+            } else {
+                null
+            },
+        )
     }
 
     // App launcher: favourites, or apps learned from what the TV reports in the foreground.
