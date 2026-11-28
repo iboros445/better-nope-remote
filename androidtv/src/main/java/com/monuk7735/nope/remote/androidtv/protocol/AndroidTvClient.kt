@@ -443,30 +443,10 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         if (text.isEmpty()) return
         clientScope.launch {
             try {
-                val cursor = text.length
-                val textFieldStatus = Remotemessage.RemoteTextFieldStatus.newBuilder()
-                    .setCounterField(fieldCounter)
-                    .setValue(text)
-                    .setStart(cursor)
-                    .setEnd(cursor)
-                    .build()
-
-                val editInfo = Remotemessage.RemoteEditInfo.newBuilder()
-                    .setInsert(1)
-                    .setTextFieldStatus(textFieldStatus)
-                    .build()
-
-                val batchEdit = Remotemessage.RemoteImeBatchEdit.newBuilder()
-                    .setImeCounter(imeCounter)
-                    .setFieldCounter(fieldCounter)
-                    .addEditInfo(editInfo)
-                    .build()
-
-                val msg = Remotemessage.RemoteMessage.newBuilder()
-                    .setRemoteImeBatchEdit(batchEdit)
-                    .build()
-
-                VarintFraming.sendFramedMessage(msg.toByteArray(), out)
+                VarintFraming.sendFramedMessage(
+                    ImeEncoding.batchEditMessage(imeCounter, fieldCounter, text),
+                    out,
+                )
             } catch (_: Exception) {}
         }
     }
