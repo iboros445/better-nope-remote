@@ -22,6 +22,11 @@ class AndroidTvRemoteActivity : ComponentActivity() {
             return
         }
         val name = intent.getStringExtra("name") ?: "Android TV"
+        // Remember this TV so the app can open straight into it next time.
+        getSharedPreferences(getString(R.string.shared_pref_app_settings), MODE_PRIVATE).edit()
+            .putString(PREF_LAST_TV_HOST, host)
+            .putString(PREF_LAST_TV_NAME, name)
+            .apply()
 
         setContent {
             val themeSettings = rememberThemeSettings()
@@ -48,5 +53,11 @@ class AndroidTvRemoteActivity : ComponentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    companion object {
+        const val PREF_LAST_TV_HOST = "pref_last_tv_host"
+        const val PREF_LAST_TV_NAME = "pref_last_tv_name"
+        const val PREF_OPEN_LAST_TV = "pref_open_last_tv"
     }
 }

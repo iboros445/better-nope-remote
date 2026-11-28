@@ -128,6 +128,21 @@ class HomeActivity : ComponentActivity() {
 
         viewModel = ViewModelProvider(this)[HomeActivityViewModel::class.java]
 
+        // Open straight into the last used TV on a fresh launch (the list stays underneath,
+        // so Back returns to it). Not on recreation (rotation) or when coming back from it.
+        if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN) {
+            val prefs = getSharedPreferences(getString(R.string.shared_pref_app_settings), MODE_PRIVATE)
+            val lastHost = prefs.getString(AndroidTvRemoteActivity.PREF_LAST_TV_HOST, null)
+            if (lastHost != null && prefs.getBoolean(AndroidTvRemoteActivity.PREF_OPEN_LAST_TV, true)) {
+                startActivity(
+                    Intent(this, AndroidTvRemoteActivity::class.java).apply {
+                        putExtra("host", lastHost)
+                        putExtra("name", prefs.getString(AndroidTvRemoteActivity.PREF_LAST_TV_NAME, null))
+                    },
+                )
+            }
+        }
+
         setContent {
             val themeSettings = rememberThemeSettings()
             NopeRemoteTheme(

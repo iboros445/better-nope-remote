@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote
 
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
 import android.os.Build
@@ -239,6 +240,21 @@ class SettingsActivity : ComponentActivity() {
                                 value = volumeKeyControl,
                                 onValueChange = {
                                     viewModel.androidTvVolumeKeysSettingsValue.value = it
+                                    viewModel.saveSettings(applicationContext)
+                                },
+                            )
+
+                            val openLastTv by viewModel
+                                .androidTvOpenLastTvSettingsValue
+                                .observeAsState(true)
+
+                            SwitchPreference(
+                                title = "Open last TV on launch",
+                                summary = "Start on the remote for the TV you used last (Back shows all remotes)",
+                                icon = Icons.Outlined.Tv,
+                                value = openLastTv,
+                                onValueChange = {
+                                    viewModel.androidTvOpenLastTvSettingsValue.value = it
                                     viewModel.saveSettings(applicationContext)
                                 },
                             )
