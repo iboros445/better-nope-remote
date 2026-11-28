@@ -37,6 +37,7 @@ class AndroidTvRemoteActivity : ComponentActivity() {
                 AndroidTvRemoteScreen(
                     host = host,
                     deviceName = name,
+                    startLiveRemote = intent.getBooleanExtra(EXTRA_START_LIVE_REMOTE, false),
                     onBack = { finish() },
                     onRegisterVolumeHandler = { volumeKeyHandler = it },
                 )
@@ -59,5 +60,8 @@ class AndroidTvRemoteActivity : ComponentActivity() {
         const val PREF_LAST_TV_HOST = "pref_last_tv_host"
         const val PREF_LAST_TV_NAME = "pref_last_tv_name"
         const val PREF_OPEN_LAST_TV = "pref_open_last_tv"
+
+        /** Start the live status-bar remote once the screen is up (used by the Quick Settings tile). */
+        const val EXTRA_START_LIVE_REMOTE = "start_live_remote"
     }
 }

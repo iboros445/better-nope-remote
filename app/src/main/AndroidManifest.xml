@@ -16,6 +16,9 @@
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Live TV remote: foreground service holding the TV connection, shown as a Live Update -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -31,6 +34,25 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NopeRemote">
         
+        <service
+            android:name=".service.TvLiveRemoteService"
+            android:foregroundServiceType="connectedDevice"
+            android:exported="false" />
+
+        <service
+            android:name=".service.TvRemoteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_tv_remote"
+            android:label="TV Remote"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <service 
             android:name=".service.RepoDownloadService"
             android:foregroundServiceType="dataSync"

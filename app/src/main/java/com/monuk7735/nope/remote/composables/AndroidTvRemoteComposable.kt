@@ -1,5 +1,14 @@
 package com.monuk7735.nope.remote.composables
 
+import com.monuk7735.nope.remote.service.TvLiveRemoteService
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.filled.PushPin
+import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import com.monuk7735.nope.remote.session.TvAppCatalog
 import com.monuk7735.nope.remote.session.TvAppsStore
 import com.monuk7735.nope.remote.session.TvSessionManager
@@ -129,6 +138,7 @@ fun AndroidTvRemoteScreen(
     deviceName: String,
     onBack: () -> Unit,
     onRegisterVolumeHandler: (((KeyEvent) -> Boolean)?) -> Unit = {},
+    startLiveRemote: Boolean = false,
 ) {
     val context = LocalContext.current
     var session by remember { mutableStateOf<TvSessionManager.Session?>(null) }
@@ -190,6 +200,7 @@ fun AndroidTvRemoteScreen(
             onBack = onBack,
             session = currentSession,
             onRegisterVolumeHandler = onRegisterVolumeHandler,
+            startLiveRemote = startLiveRemote,
         )
     }
 }
@@ -206,6 +217,7 @@ private fun AndroidTvRemoteContent(
     onBack: () -> Unit,
     session: TvSessionManager.Session,
     onRegisterVolumeHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+    startLiveRemote: Boolean = false,
 ) {
     val client = session.client
     val pairingManager = session.pairingManager
@@ -326,6 +338,35 @@ private fun AndroidTvRemoteContent(
     var pairingErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var showKeyboardDialog by remember { mutableStateOf(false) }
+
+    // Live status-bar remote ("Live Update" on Android 16+).
+    val liveHost by TvLiveRemoteService.activeHost.collectAsState()
+    val isLiveRemote = liveHost == host
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            TvLiveRemoteService.start(context, host, deviceName)
+        } else {
+            Toast.makeText(context, "Allow notifications to show the remote in the status bar", Toast.LENGTH_LONG).show()
+        }
+    }
+    fun toggleLiveRemote() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (isLiveRemote) {
+            TvLiveRemoteService.stop(context)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            TvLiveRemoteService.start(context, host, deviceName)
+        }
+    }
+    LaunchedEffect(startLiveRemote) {
+        if (startLiveRemote && !isLiveRemote) toggleLiveRemote()
+    }
 
     // App launcher: favourites, or apps learned from what the TV reports in the foreground.
     val appsStore = remember(context) { TvAppsStore(context) }
@@ -694,6 +735,26 @@ private fun AndroidTvRemoteContent(
                                 bigEndian = prefs.getBoolean("pref_android_tv_voice_big_endian", true),
                                 onFeedback = { vibrate() },
                             )
+                        }
+                        if (isPaired && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            IconButton(onClick = {
+                                vibrate()
+                                toggleLiveRemote()
+                            }) {
+                                Icon(
+                                    imageVector = if (isLiveRemote) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = if (isLiveRemote) {
+                                        "Remove remote from status bar"
+                                    } else {
+                                        "Pin remote to status bar"
+                                    },
+                                    tint = if (isLiveRemote) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
                         }
                         if (dpadMode == 1) {
                             IconButton(onClick = { showTouchpad = !showTouchpad }) {
