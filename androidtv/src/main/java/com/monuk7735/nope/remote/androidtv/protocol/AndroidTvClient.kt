@@ -506,18 +506,36 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
         }
     }
 
+    /** Serial dispatcher so keyboard edits reach the TV in the order they were typed. */
+    private val imeDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     /**
-     * Live typing: replace the focused TV text field with [text] (cursor at the end).
-     * Unlike [sendText], empty text is sent too, so deleting everything clears the field.
+     * Live typing: the TV treats remote_ime_batch_edit as an *insert* at its cursor (not a
+     * replacement of the whole field), so only the difference is sent: [deleteCount]
+     * backspaces, then [insert] typed at the end. Edits are sent strictly in call order.
      */
-    fun setImeText(text: String) {
+    fun editImeText(deleteCount: Int, insert: String) {
         val out = outputStream ?: return
-        clientScope.launch {
+        if (deleteCount <= 0 && insert.isEmpty()) return
+        clientScope.launch(imeDispatcher) {
             try {
-                VarintFraming.sendFramedMessage(
-                    ImeEncoding.batchEditMessage(imeCounter, fieldCounter, text),
-                    out,
-                )
+                if (deleteCount > 0) {
+                    val del = Remotemessage.RemoteMessage.newBuilder()
+                        .setRemoteKeyInject(
+                            Remotemessage.RemoteKeyInject.newBuilder()
+                                .setKeyCode(Remotemessage.RemoteKeyCode.KEYCODE_DEL)
+                                .setDirection(Remotemessage.RemoteDirection.SHORT),
+                        )
+                        .build()
+                        .toByteArray()
+                    repeat(deleteCount) { VarintFraming.sendFramedMessage(del, out) }
+                }
+                if (insert.isNotEmpty()) {
+                    VarintFraming.sendFramedMessage(
+                        ImeEncoding.batchEditMessage(imeCounter, fieldCounter, insert),
+                        out,
+                    )
+                }
             } catch (_: Exception) {}
         }
     }

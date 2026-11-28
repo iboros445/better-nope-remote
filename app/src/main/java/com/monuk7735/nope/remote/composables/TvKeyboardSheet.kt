@@ -50,15 +50,28 @@ import kotlinx.coroutines.delay
 private const val LIVE_TYPING_DEBOUNCE_MS = 60L
 
 /**
- * Phone keyboard for a TV text field. Text is mirrored to the TV live while typing
- * ([onTextChange] with the whole field content); the keyboard's Search key submits.
+ * What turns the TV field from [old] into [new]: backspaces to the common prefix, then the
+ * rest of [new]. Counts code points so an emoji is deleted with one backspace.
+ */
+internal fun imeDiff(old: String, new: String): Pair<Int, String> {
+    var prefix = 0
+    val max = minOf(old.length, new.length)
+    while (prefix < max && old[prefix] == new[prefix]) prefix++
+    if (prefix > 0 && Character.isHighSurrogate(old[prefix - 1])) prefix--
+    return old.codePointCount(prefix, old.length) to new.substring(prefix)
+}
+
+/**
+ * Phone keyboard for a TV text field. Text is mirrored to the TV live while typing: the
+ * TV inserts whatever it receives, so only the change is sent ([onEdit] with a backspace
+ * count and the new characters). The keyboard's Search key submits.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvKeyboardSheet(
     initialText: String,
     label: String?,
-    onTextChange: (String) -> Unit,
+    onEdit: (deleteCount: Int, insert: String) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -66,7 +79,7 @@ fun TvKeyboardSheet(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val clipboard = LocalClipboardManager.current
-    val currentOnTextChange by rememberUpdatedState(onTextChange)
+    val currentOnEdit by rememberUpdatedState(onEdit)
 
     var field by remember {
         mutableStateOf(TextFieldValue(initialText, TextRange(initialText.length)))
@@ -79,19 +92,21 @@ fun TvKeyboardSheet(
     }
 
     // Live typing: mirror the field to the TV shortly after each change.
+    fun sendChange(edit: (Int, String) -> Unit) {
+        val text = field.text
+        if (text == lastSent) return
+        val (deleteCount, insert) = imeDiff(lastSent, text)
+        edit(deleteCount, insert)
+        lastSent = text
+    }
+
     LaunchedEffect(field.text) {
         if (field.text == lastSent) return@LaunchedEffect
         delay(LIVE_TYPING_DEBOUNCE_MS)
-        currentOnTextChange(field.text)
-        lastSent = field.text
+        sendChange(currentOnEdit)
     }
 
-    fun flush() {
-        if (field.text != lastSent) {
-            onTextChange(field.text)
-            lastSent = field.text
-        }
-    }
+    fun flush() = sendChange(onEdit)
 
     fun submit() {
         flush()

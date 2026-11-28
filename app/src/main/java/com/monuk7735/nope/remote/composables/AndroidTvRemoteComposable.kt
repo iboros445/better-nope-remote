@@ -1350,7 +1350,7 @@ private fun AndroidTvRemoteContent(
         TvKeyboardSheet(
             initialText = field?.text.orEmpty(),
             label = field?.label,
-            onTextChange = { client.setImeText(it) },
+            onEdit = { deleteCount, insert -> client.editImeText(deleteCount, insert) },
             onSubmit = {
                 vibrate()
                 client.sendImeSubmit()

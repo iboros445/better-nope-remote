@@ -12,7 +12,7 @@
 | **Long-press**: hold OK / Back / Home, any custom-layout button, or the touchpad to send a real held key (START_LONG ... END_LONG). | 2026-11-28 |
 | **Auto-reconnect**: reconnects automatically when the app is opened or brought back to the foreground, and keeps retrying while the remote is on screen. | 2026-11-28 |
 | Separate app ID (`io.github.iboros445.betternoperemote`) and name, so it installs next to the original. | 2026-11-28 |
-| **Keyboard fix + auto keyboard**: upstream encoded keyboard text with the wrong protocol field layout; fixed (unit-tested against the layout used by androidtvremote2 / Home Assistant). The phone keyboard now opens by itself when the TV focuses a text field, prefilled, and mirrors typing to the TV live. | 2026-11-28 |
+| **Keyboard fix + auto keyboard**: upstream encoded keyboard text with the wrong protocol field layout; fixed (unit-tested against the layout used by androidtvremote2 / Home Assistant). The phone keyboard now opens by itself when the TV focuses a text field, prefilled, and mirrors typing to the TV live (only the changes are sent — the TV inserts what it receives, so sending the whole field made text repeat; fixed in 2.7-better.6). | 2026-11-28 |
 | **Now-playing bar**: the TV's current app, standby state, volume slider and mute. | 2026-11-28 |
 | **App launcher**: open TV apps with one tap; learns the apps installed on each TV from what it reports; editable favourites. | 2026-11-28 |
 | **Open last TV on launch**, and a **smarter touchpad** (acceleration, rest-to-repeat, two-finger tap = Back). | 2026-11-28 |

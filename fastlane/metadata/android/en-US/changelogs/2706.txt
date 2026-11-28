@@ -1,0 +1,1 @@
+- Live typing fixed: text no longer repeats on the TV ("I", "Ib" used to become "IIb"); only new letters and backspaces are sent
