@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote.composables
 
+import com.monuk7735.nope.remote.session.TvSessionManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Lifecycle
@@ -92,7 +93,6 @@ import com.monuk7735.nope.remote.R
 import com.monuk7735.nope.remote.androidtv.pairing.AndroidTvPairingManager
 import com.monuk7735.nope.remote.androidtv.proto.remote.Remotemessage
 import com.monuk7735.nope.remote.androidtv.protocol.AndroidTvClient
-import com.monuk7735.nope.remote.androidtv.ssl.AndroidTvSslManager
 import com.monuk7735.nope.remote.database.RemoteDatabase
 import com.monuk7735.nope.remote.models.database.SavedTvDeviceDBModel
 import com.monuk7735.nope.remote.utils.VibrationHelper
@@ -121,22 +121,16 @@ fun AndroidTvRemoteScreen(
     onRegisterVolumeHandler: (((KeyEvent) -> Boolean)?) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var client by remember { mutableStateOf<AndroidTvClient?>(null) }
-    var pairingManager by remember { mutableStateOf<AndroidTvPairingManager?>(null) }
+    var session by remember { mutableStateOf<TvSessionManager.Session?>(null) }
 
     LaunchedEffect(host) {
-        val (c, p) = withContext(Dispatchers.IO) {
-            val ssl = AndroidTvSslManager.getInstance(context)
-            Pair(AndroidTvClient(ssl), AndroidTvPairingManager(ssl))
-        }
-        client = c
-        pairingManager = p
+        // Shared with the live status-bar remote, so both use the same connection.
+        session = withContext(Dispatchers.IO) { TvSessionManager.get(context, host) }
     }
 
-    val currentClient = client
-    val currentPairingManager = pairingManager
+    val currentSession = session
 
-    if (currentClient == null || currentPairingManager == null) {
+    if (currentSession == null) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -184,8 +178,7 @@ fun AndroidTvRemoteScreen(
             host = host,
             deviceName = deviceName,
             onBack = onBack,
-            client = currentClient,
-            pairingManager = currentPairingManager,
+            session = currentSession,
             onRegisterVolumeHandler = onRegisterVolumeHandler,
         )
     }
@@ -201,10 +194,11 @@ private fun AndroidTvRemoteContent(
     host: String,
     deviceName: String,
     onBack: () -> Unit,
-    client: AndroidTvClient,
-    pairingManager: AndroidTvPairingManager,
+    session: TvSessionManager.Session,
     onRegisterVolumeHandler: (((KeyEvent) -> Boolean)?) -> Unit,
 ) {
+    val client = session.client
+    val pairingManager = session.pairingManager
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember(context) { RemoteDatabase.getDatabase(context) }
@@ -333,10 +327,11 @@ private fun AndroidTvRemoteContent(
         mutableStateOf<AndroidTvPairingManager.ActivePairingSession?>(null)
     }
 
-    DisposableEffect(host) {
-        client.connect(host)
+    DisposableEffect(session) {
+        TvSessionManager.acquire(session, TvSessionManager.HOLDER_SCREEN)
         onDispose {
-            client.disconnect()
+            // Stays connected if the live status-bar remote also holds this TV.
+            TvSessionManager.release(session, TvSessionManager.HOLDER_SCREEN)
             activePairingSession?.close()
         }
     }
@@ -353,19 +348,14 @@ private fun AndroidTvRemoteContent(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     isInForeground = true
-                    val state = client.connectionState.value
-                    if (pairingStatus == PairingStatus.IDLE &&
-                        state !is AndroidTvClient.ConnectionState.Connected &&
-                        state !is AndroidTvClient.ConnectionState.Connecting &&
-                        state !is AndroidTvClient.ConnectionState.NeedsPairing
-                    ) {
-                        client.connect(host)
+                    if (pairingStatus == PairingStatus.IDLE) {
+                        TvSessionManager.acquire(session, TvSessionManager.HOLDER_SCREEN)
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isInForeground = false
                     if (pairingStatus != PairingStatus.PAIRING) {
-                        client.disconnect()
+                        TvSessionManager.release(session, TvSessionManager.HOLDER_SCREEN)
                     }
                 }
                 else -> {}
