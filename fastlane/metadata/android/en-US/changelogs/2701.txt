@@ -1,0 +1,4 @@
+First Better Nope Remote release (fork of Nope Remote 2.7):
+- Fix pairing with newer Android TV Remote Service versions
+- Long-press support for buttons and touchpad
+- Auto-reconnect when the app becomes visible

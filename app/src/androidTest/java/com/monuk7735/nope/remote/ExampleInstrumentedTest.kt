@@ -17,6 +17,6 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.monuk7735.nope.remote", appContext.packageName)
+        assertEquals("io.github.iboros445.betternoperemote", appContext.packageName)
     }
 }

@@ -13,11 +13,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.monuk7735.nope.remote"
+        applicationId = "io.github.iboros445.betternoperemote"
         minSdk = 23
         targetSdk = 35
-        versionCode = 27
-        versionName = "2.7"
+        versionCode = 2701
+        versionName = "2.7-better.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

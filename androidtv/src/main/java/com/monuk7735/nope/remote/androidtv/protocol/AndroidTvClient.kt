@@ -262,7 +262,7 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
                         .setCode1(activeFeatures)
                         .setDeviceInfo(
                             Remotemessage.RemoteDeviceInfo.newBuilder()
-                                .setModel("Nope Remote")
+                                .setModel("Better Nope Remote")
                                 .setVendor("Nope")
                                 .setUnknown1(1)
                                 .setUnknown2("1")

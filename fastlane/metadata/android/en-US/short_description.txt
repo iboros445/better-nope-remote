@@ -1,1 +1,1 @@
-Universal IR & Android TV remote control with custom remotes, buttons & macros.
+Nope Remote fork: Android TV pairing fix, long-press & auto-reconnect.

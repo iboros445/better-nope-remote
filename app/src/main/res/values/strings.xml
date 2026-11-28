@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Nope Remote</string>
+    <string name="app_name">Better Nope Remote</string>
 
     <string name="title_activity_remote_control">RemoteControlActivity</string>
     <string name="title_activity_add_remote">AddRemoteActivity</string>
