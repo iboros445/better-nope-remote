@@ -1,5 +1,7 @@
 package com.monuk7735.nope.remote.composables
 
+import com.monuk7735.nope.remote.session.TvAppCatalog
+import com.monuk7735.nope.remote.session.TvAppsStore
 import com.monuk7735.nope.remote.session.TvSessionManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
@@ -316,6 +318,20 @@ private fun AndroidTvRemoteContent(
     var pairingErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var showKeyboardDialog by remember { mutableStateOf(false) }
+
+    // App launcher: favourites, or apps learned from what the TV reports in the foreground.
+    val appsStore = remember(context) { TvAppsStore(context) }
+    var launcherApps by remember(host) { mutableStateOf(appsStore.launcherApps(host)) }
+    var seenApps by remember(host) {
+        mutableStateOf(appsStore.seen(host).map { TvAppCatalog.resolve(it) })
+    }
+    val tvCurrentApp by client.currentApp.collectAsState()
+    LaunchedEffect(tvCurrentApp) {
+        val pkg = tvCurrentApp ?: return@LaunchedEffect
+        appsStore.recordSeen(host, pkg)
+        seenApps = appsStore.seen(host).map { TvAppCatalog.resolve(it) }
+        if (appsStore.favourites(host) == null) launcherApps = appsStore.launcherApps(host)
+    }
     // Text field the TV last asked us to type into (prefills the keyboard sheet).
     val imeRequest by client.imeRequest.collectAsState()
     var keyboardField by remember { mutableStateOf<AndroidTvClient.ImeField?>(null) }
@@ -792,10 +808,36 @@ private fun AndroidTvRemoteContent(
         },
     ) { paddingValues ->
         if (isPaired) {
+          Column(
+              modifier = Modifier
+                  .fillMaxSize()
+                  .padding(paddingValues),
+          ) {
+            if (!isEditingLayout) {
+                NowPlayingBar(
+                    client = client,
+                    connectionLabel = null,
+                    onFeedback = { vibrate() },
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                )
+                AppLauncherRow(
+                    apps = launcherApps,
+                    seenApps = seenApps,
+                    onLaunch = { app ->
+                        vibrate()
+                        client.launchApp(app.link)
+                    },
+                    onSave = { apps ->
+                        appsStore.setFavourites(host, apps)
+                        launcherApps = apps
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
+                    .fillMaxWidth()
+                    .weight(1f)
                     .onGloballyPositioned { coordinates ->
                         layoutLimits = coordinates.boundsInWindow()
                     },
@@ -906,6 +948,7 @@ private fun AndroidTvRemoteContent(
                     )
                 }
             }
+          }
         } else {
             Box(
                 modifier = Modifier
