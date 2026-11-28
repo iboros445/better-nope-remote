@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -480,33 +481,32 @@ fun AndroidTvDefaultRemote(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
-        // 1. Top Section: Power in top center
-        RemoteButtonSingle(
-            name = "Power",
-            icon = Icons.Outlined.PowerSettingsNew,
-            offsetX = 0f,
-            offsetY = 0f,
-            contentColor = MaterialTheme.colorScheme.error,
-            onClick = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
-        )
+        // 1. Navigation: D-pad sized to the free space (Power lives in the now-playing card).
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val dpadSize = minOf(maxWidth * 0.8f, maxHeight, 240.dp)
+            RemoteDPadCluster(
+                size = dpadSize,
+                onUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP) },
+                onDown = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN) },
+                onLeft = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT) },
+                onRight = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT) },
+                onCenter = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER) },
+                onCenterHold = onSendKeyHold?.let { hold ->
+                    { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed) }
+                },
+            )
+        }
 
-        // 2. Navigation Section: Joined Modern D-Pad
-        RemoteDPadCluster(
-            onUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP) },
-            onDown = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN) },
-            onLeft = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT) },
-            onRight = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT) },
-            onCenter = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER) },
-            onCenterHold = onSendKeyHold?.let { hold ->
-                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed) }
-            },
-        )
-
-        // 3. System Section: Joined System Row (Back | Home | Menu)
+        // 2. System Section: Joined System Row (Back | Home | Menu)
         RemoteSystemButtonsRow(
             onBack = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK) },
             onHome = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
@@ -518,6 +518,14 @@ fun AndroidTvDefaultRemote(
             onHomeHold = onSendKeyHold?.let { hold ->
                 { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed) }
             },
+        )
+
+        // 3. Media transport
+        RemoteMediaRow(
+            onPrevious = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PREVIOUS) },
+            onPlayPause = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) },
+            onNext = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_NEXT) },
+            modifier = Modifier.fillMaxWidth(0.7f),
         )
 
         // 4. Bottom Controls: Numbers on left, Joined Volume in center, Extras on right

@@ -1,5 +1,8 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
@@ -1044,9 +1047,9 @@ fun RemoteSystemButtonsRow(
 ) {
     Surface(
         modifier = modifier
-            .height(56.dp)
+            .height(60.dp)
             .padding(horizontal = 4.dp),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
         shadowElevation = 2.dp,
@@ -1114,6 +1117,55 @@ fun RemoteSystemButtonsRow(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp),
                 )
+            }
+        }
+    }
+}
+
+/** Joined pill with media transport keys: Previous | Play/Pause | Next. */
+@Composable
+fun RemoteMediaRow(
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .height(52.dp)
+            .padding(horizontal = 4.dp),
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 3.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+    ) {
+        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            listOf(
+                Triple(Icons.Outlined.SkipPrevious, "Previous", onPrevious),
+                Triple(Icons.Outlined.PlayArrow, "Play / Pause", onPlayPause),
+                Triple(Icons.Outlined.SkipNext, "Next", onNext),
+            ).forEachIndexed { index, (icon, label, action) ->
+                if (index > 0) {
+                    VerticalDivider(
+                        modifier = Modifier.fillMaxHeight(0.45f),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(onClick = action),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(if (index == 1) 28.dp else 24.dp),
+                    )
+                }
             }
         }
     }

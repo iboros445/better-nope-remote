@@ -1,5 +1,12 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.platform.LocalConfiguration
+import android.content.res.Configuration
 import com.monuk7735.nope.remote.service.TvLiveRemoteService
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.PushPin
@@ -789,33 +796,14 @@ private fun AndroidTvRemoteContent(
                             }
                             when (connectionState) {
                                 is AndroidTvClient.ConnectionState.Connected -> {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color(0xFF4CAF50).copy(alpha = 0.15f),
-                                        contentColor = Color(0xFF2E7D32),
-                                        modifier = Modifier.padding(end = 12.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(
-                                                horizontal = 10.dp,
-                                                vertical = 6.dp,
-                                            ),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(8.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFF4CAF50)),
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Connected",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        }
-                                    }
+                                    // Compact status: details live in the now-playing card.
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 4.dp, end = 16.dp)
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF4CAF50)),
+                                    )
                                 }
                                 is AndroidTvClient.ConnectionState.Connecting -> {
                                     Surface(
@@ -877,17 +865,15 @@ private fun AndroidTvRemoteContent(
         },
     ) { paddingValues ->
         if (isPaired) {
-          Column(
-              modifier = Modifier
-                  .fillMaxSize()
-                  .padding(paddingValues),
-          ) {
-            if (!isEditingLayout) {
+            val isLandscape =
+                LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val remoteHeader: @Composable () -> Unit = {
                 NowPlayingBar(
                     client = client,
                     connectionLabel = null,
                     onFeedback = { vibrate() },
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                    onPower = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
                 )
                 AppLauncherRow(
                     apps = launcherApps,
@@ -903,14 +889,7 @@ private fun AndroidTvRemoteContent(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .onGloballyPositioned { coordinates ->
-                        layoutLimits = coordinates.boundsInWindow()
-                    },
-            ) {
+            val remoteControls: @Composable BoxScope.() -> Unit = {
                 if (isEditingLayout) {
                     localTvDevice?.let { dev ->
                         AndroidTvEditableRemote(
@@ -925,22 +904,15 @@ private fun AndroidTvRemoteContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                     ) {
-                        // Top: Power in top center
-                        RemoteButtonSingle(
-                            name = "Power",
-                            icon = Icons.Outlined.PowerSettingsNew,
-                            offsetX = 0f,
-                            offsetY = 0f,
-                            contentColor = MaterialTheme.colorScheme.error,
-                            onClick = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
-                        )
-
-                        // Gesture Touchpad
+                        // Gesture touchpad: takes the free space (Power lives in the now-playing card).
                         AndroidTvTouchpad(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(min = 160.dp, max = 320.dp),
                             onSendKey = { sendKey(it) },
                             onHoldCenter = { pressed ->
                                 sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)
@@ -959,6 +931,13 @@ private fun AndroidTvRemoteContent(
                             onHomeHold = { pressed ->
                                 sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed)
                             },
+                        )
+
+                        RemoteMediaRow(
+                            onPrevious = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PREVIOUS) },
+                            onPlayPause = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) },
+                            onNext = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_NEXT) },
+                            modifier = Modifier.fillMaxWidth(0.7f),
                         )
 
                         // Bottom Controls: Numbers on left, Joined Volume in center, Extras on right
@@ -1017,7 +996,47 @@ private fun AndroidTvRemoteContent(
                     )
                 }
             }
-          }
+            val controlsModifier = Modifier.onGloballyPositioned { coordinates ->
+                layoutLimits = coordinates.boundsInWindow()
+            }
+
+            if (isLandscape && !isEditingLayout) {
+                // Landscape: info + apps on the left, controls on the right.
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        remoteHeader()
+                    }
+                    Box(
+                        modifier = controlsModifier
+                            .weight(0.58f)
+                            .fillMaxHeight(),
+                        content = remoteControls,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                ) {
+                    if (!isEditingLayout) remoteHeader()
+                    Box(
+                        modifier = controlsModifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        content = remoteControls,
+                    )
+                }
+            }
         } else {
             Box(
                 modifier = Modifier
@@ -1392,7 +1411,7 @@ private fun AndroidTvTouchpad(
     Box(
         modifier = modifier
             .fillMaxWidth(0.85f)
-            .height(230.dp)
+            .fillMaxHeight()
             .clip(RoundedCornerShape(32.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .border(

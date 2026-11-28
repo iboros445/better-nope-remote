@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +79,7 @@ fun NowPlayingBar(
     connectionLabel: String?,
     onFeedback: () -> Unit,
     modifier: Modifier = Modifier,
+    onPower: (() -> Unit)? = null,
 ) {
     val currentApp by client.currentApp.collectAsState()
     val isOn by client.isOn.collectAsState()
@@ -131,6 +133,18 @@ fun NowPlayingBar(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (onPower != null) {
+                    IconButton(onClick = {
+                        onFeedback()
+                        onPower()
+                    }) {
+                        Icon(
+                            imageVector = Icons.Outlined.PowerSettingsNew,
+                            contentDescription = "Power",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
 
