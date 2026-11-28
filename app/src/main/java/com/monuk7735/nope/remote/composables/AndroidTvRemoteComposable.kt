@@ -1,5 +1,8 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.rememberUpdatedState
 import com.monuk7735.nope.remote.composables.utils.HOLD_THRESHOLD_MS
 import android.content.Context
@@ -99,6 +102,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val AUTO_RECONNECT_DELAY_MS = 3000L
 
 enum class PairingStatus {
     IDLE,
@@ -333,6 +338,55 @@ private fun AndroidTvRemoteContent(
         onDispose {
             client.disconnect()
             activePairingSession?.close()
+        }
+    }
+
+    // Auto-reconnect: the TV drops the socket shortly after the app goes to the
+    // background, so disconnect cleanly when the screen is hidden and reconnect as
+    // soon as it is visible again, instead of leaving the user on "Reconnect".
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isInForeground by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner, host) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isInForeground = true
+                    val state = client.connectionState.value
+                    if (pairingStatus == PairingStatus.IDLE &&
+                        state !is AndroidTvClient.ConnectionState.Connected &&
+                        state !is AndroidTvClient.ConnectionState.Connecting &&
+                        state !is AndroidTvClient.ConnectionState.NeedsPairing
+                    ) {
+                        client.connect(host)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isInForeground = false
+                    if (pairingStatus != PairingStatus.PAIRING) {
+                        client.disconnect()
+                    }
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // While the remote is on screen, keep retrying a dropped connection every few
+    // seconds (e.g. Wi-Fi blip, TV rebooting) rather than giving up after 3 tries.
+    LaunchedEffect(connectionState, isInForeground, pairingStatus) {
+        if (isInForeground &&
+            pairingStatus == PairingStatus.IDLE &&
+            (
+                connectionState is AndroidTvClient.ConnectionState.Error ||
+                    connectionState is AndroidTvClient.ConnectionState.Disconnected
+                )
+        ) {
+            delay(AUTO_RECONNECT_DELAY_MS)
+            client.connect(host)
         }
     }
 
