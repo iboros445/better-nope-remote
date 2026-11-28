@@ -1,0 +1,2 @@
+- Live remote in the status bar: pin it from the remote's top bar or the "TV Remote" Quick Settings tile. On Android 16 it's a Live Update chip showing the TV's app, with Vol-/Play-Pause/Vol+ on the lock screen and in the shade
+- Redesigned remote: Power and status in the now-playing card, media row (previous / play-pause / next), touchpad and D-pad resize to the screen, two-pane landscape layout

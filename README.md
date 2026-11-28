@@ -16,6 +16,8 @@
 | **Now-playing bar**: the TV's current app, standby state, volume slider and mute. | 2026-11-28 |
 | **App launcher**: open TV apps with one tap; learns the apps installed on each TV from what it reports; editable favourites. | 2026-11-28 |
 | **Open last TV on launch**, and a **smarter touchpad** (acceleration, rest-to-repeat, two-finger tap = Back). | 2026-11-28 |
+| **Live status-bar remote**: pin from the remote or the "TV Remote" Quick Settings tile; on Android 16 it is a Live Update (status-bar chip with the TV's current app; Vol-/Play-Pause/Vol+ card), on older Android an ongoing notification. One shared TV connection for the screen and the live remote. | 2026-11-28 |
+| **Redesigned remote screen**: Power + status in the now-playing card, media row, touchpad / D-pad sized to the screen, two-pane landscape layout. | 2026-11-28 |
 | **Voice search with the phone mic**: hold the 🎤 button (or tap to start / tap to send) to talk to the TV's Assistant. Audio is streamed over the remote protocol (16-bit mono 8 kHz); a setting switches the byte order for TVs that hear nothing. Verified on an ODROID-N2+ running Android TV Remote Service 7.x, which needs big-endian audio. | 2026-11-28 |
 
 ### Install
