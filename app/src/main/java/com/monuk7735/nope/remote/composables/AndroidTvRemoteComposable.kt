@@ -316,7 +316,10 @@ private fun AndroidTvRemoteContent(
     var pairingErrorMessage by remember { mutableStateOf<String?>(null) }
 
     var showKeyboardDialog by remember { mutableStateOf(false) }
-    var textToSend by remember { mutableStateOf("") }
+    // Text field the TV last asked us to type into (prefills the keyboard sheet).
+    val imeRequest by client.imeRequest.collectAsState()
+    var keyboardField by remember { mutableStateOf<AndroidTvClient.ImeField?>(null) }
+    var lastAutoOpenedRequest by remember { mutableStateOf(0) }
 
     // Pairing dialog state
     var showPairingDialog by remember { mutableStateOf(false) }
@@ -377,6 +380,19 @@ private fun AndroidTvRemoteContent(
         ) {
             delay(AUTO_RECONNECT_DELAY_MS)
             client.connect(host)
+        }
+    }
+
+    // Auto keyboard: when the TV focuses a text field, open the phone keyboard for it.
+    LaunchedEffect(imeRequest, isInForeground) {
+        val request = imeRequest ?: return@LaunchedEffect
+        if (isInForeground &&
+            request.requestId != lastAutoOpenedRequest &&
+            prefs.getBoolean("pref_android_tv_auto_keyboard", true)
+        ) {
+            lastAutoOpenedRequest = request.requestId
+            keyboardField = request
+            showKeyboardDialog = true
         }
     }
 
@@ -1108,47 +1124,21 @@ private fun AndroidTvRemoteContent(
         }
     }
 
-    // Keyboard Text Input Dialog
+    // Keyboard sheet: opened by the Keyboard button, or automatically when the TV
+    // focuses a text field. Typing is mirrored to the TV live.
     if (showKeyboardDialog) {
-        AlertDialog(
-            onDismissRequest = { showKeyboardDialog = false },
-            title = { Text("Keyboard Input") },
-            text = {
-                Column {
-                    Text(
-                        text = "Type text to inject directly into the active " +
-                            "input field on your TV.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = textToSend,
-                        onValueChange = { textToSend = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search or type here...") },
-                        singleLine = true,
-                    )
-                }
+        val field = keyboardField ?: imeRequest
+        TvKeyboardSheet(
+            initialText = field?.text.orEmpty(),
+            label = field?.label,
+            onTextChange = { client.setImeText(it) },
+            onSubmit = {
+                vibrate()
+                client.sendImeSubmit()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (textToSend.isNotEmpty()) {
-                            vibrate()
-                            client.sendText(textToSend)
-                            textToSend = ""
-                            showKeyboardDialog = false
-                        }
-                    },
-                ) {
-                    Text("Send to TV")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showKeyboardDialog = false }) {
-                    Text("Cancel")
-                }
+            onDismiss = {
+                showKeyboardDialog = false
+                keyboardField = null
             },
         )
     }

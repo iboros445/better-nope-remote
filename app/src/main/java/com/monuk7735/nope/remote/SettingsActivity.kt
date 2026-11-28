@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote
 
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Mic
 import android.os.Build
 import android.os.Bundle
@@ -238,6 +239,21 @@ class SettingsActivity : ComponentActivity() {
                                 value = volumeKeyControl,
                                 onValueChange = {
                                     viewModel.androidTvVolumeKeysSettingsValue.value = it
+                                    viewModel.saveSettings(applicationContext)
+                                },
+                            )
+
+                            val autoKeyboard by viewModel
+                                .androidTvAutoKeyboardSettingsValue
+                                .observeAsState(true)
+
+                            SwitchPreference(
+                                title = "Open keyboard automatically",
+                                summary = "Show the phone keyboard when a search box or text field is selected on the TV",
+                                icon = Icons.Outlined.Keyboard,
+                                value = autoKeyboard,
+                                onValueChange = {
+                                    viewModel.androidTvAutoKeyboardSettingsValue.value = it
                                     viewModel.saveSettings(applicationContext)
                                 },
                             )

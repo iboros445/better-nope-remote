@@ -30,6 +30,7 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
     var textButtonsOnlySettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
     var androidTvVolumeKeysSettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
     var androidTvVoiceBigEndianSettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
+    var androidTvAutoKeyboardSettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
     var androidTvDpadModeSettingsValue: MutableLiveData<Int> = MutableLiveData<Int>()
 
     init {
@@ -56,6 +57,8 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
             settingsPreferences.getBoolean("pref_android_tv_volume_keys", true)
         androidTvVoiceBigEndianSettingsValue.value =
             settingsPreferences.getBoolean("pref_android_tv_voice_big_endian", true)
+        androidTvAutoKeyboardSettingsValue.value =
+            settingsPreferences.getBoolean("pref_android_tv_auto_keyboard", true)
         androidTvDpadModeSettingsValue.value =
             settingsPreferences.getInt("pref_android_tv_dpad_mode", 0)
     }
@@ -162,6 +165,10 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
             .putBoolean(
                 "pref_android_tv_voice_big_endian",
                 androidTvVoiceBigEndianSettingsValue.value ?: true,
+            )
+            .putBoolean(
+                "pref_android_tv_auto_keyboard",
+                androidTvAutoKeyboardSettingsValue.value ?: true,
             )
             .putInt(
                 "pref_android_tv_dpad_mode",
