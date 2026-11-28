@@ -1,5 +1,7 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.compose.runtime.rememberUpdatedState
+import com.monuk7735.nope.remote.composables.utils.HOLD_THRESHOLD_MS
 import android.content.Context
 import android.content.SharedPreferences
 import android.view.KeyEvent
@@ -270,6 +272,16 @@ private fun AndroidTvRemoteContent(
     fun sendKey(key: Remotemessage.RemoteKeyCode) {
         vibrate()
         client.sendKey(key)
+    }
+
+    // Long-press: START_LONG when the hold begins, END_LONG when the finger lifts.
+    fun sendKeyHold(key: Remotemessage.RemoteKeyCode, pressed: Boolean) {
+        if (pressed) {
+            vibrate()
+            client.sendKey(key, Remotemessage.RemoteDirection.START_LONG)
+        } else {
+            client.sendKey(key, Remotemessage.RemoteDirection.END_LONG)
+        }
     }
 
     val connectionState by client.connectionState.collectAsState()
@@ -749,6 +761,9 @@ private fun AndroidTvRemoteContent(
                         // Gesture Touchpad
                         AndroidTvTouchpad(
                             onSendKey = { sendKey(it) },
+                            onHoldCenter = { pressed ->
+                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)
+                            },
                         )
 
                         // System Row: Joined Back | Home | Menu
@@ -757,6 +772,12 @@ private fun AndroidTvRemoteContent(
                             onHome = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
                             onMenu = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
                             modifier = Modifier.fillMaxWidth(0.92f),
+                            onBackHold = { pressed ->
+                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_BACK, pressed)
+                            },
+                            onHomeHold = { pressed ->
+                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed)
+                            },
                         )
 
                         // Bottom Controls: Numbers on left, Joined Volume in center, Extras on right
@@ -811,6 +832,7 @@ private fun AndroidTvRemoteContent(
                         layoutLimits = layoutLimits,
                         onSendKey = { sendKey(it) },
                         onOpenKeyboard = { showKeyboardDialog = true },
+                        onSendKeyHold = { key, pressed -> sendKeyHold(key, pressed) },
                     )
                 }
             }
@@ -1200,8 +1222,10 @@ private enum class TouchpadDirection {
 private fun AndroidTvTouchpad(
     onSendKey: (Remotemessage.RemoteKeyCode) -> Unit,
     modifier: Modifier = Modifier,
+    onHoldCenter: ((pressed: Boolean) -> Unit)? = null,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val currentOnHoldCenter by rememberUpdatedState(onHoldCenter)
     var isTouched by remember { mutableStateOf(false) }
     var touchPos by remember { mutableStateOf<Offset?>(null) }
     var activeDirection by remember { mutableStateOf<TouchpadDirection?>(null) }
@@ -1241,17 +1265,49 @@ private fun AndroidTvTouchpad(
                     touchPos = down.position
                     isTouched = true
 
+                    // Holding still on the pad sends a real long-press of OK:
+                    // START_LONG once the hold threshold passes, END_LONG on release.
+                    var isHolding = false
+                    try {
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val canStartHold = currentOnHoldCenter != null && !isHolding &&
+                            !isSwipeTriggered && totalMoved < touchSlop
+                        val event = if (canStartHold) {
+                            val remaining =
+                                HOLD_THRESHOLD_MS - (System.currentTimeMillis() - downTime)
+                            if (remaining > 0) {
+                                withTimeoutOrNull(remaining) {
+                                    awaitPointerEvent(PointerEventPass.Main)
+                                }
+                            } else {
+                                null
+                            }
+                        } else {
+                            awaitPointerEvent(PointerEventPass.Main)
+                        }
+                        if (event == null) {
+                            isHolding = true
+                            currentOnHoldCenter?.invoke(true)
+                            continue
+                        }
                         val current = event.changes.firstOrNull { it.id == down.id } ?: break
 
                         if (!current.pressed) {
                             val duration = System.currentTimeMillis() - downTime
-                            if (!isSwipeTriggered && totalMoved < touchSlop && duration < 600) {
+                            if (!isHolding && !isSwipeTriggered && totalMoved < touchSlop &&
+                                duration < 600
+                            ) {
                                 onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
                             }
                             current.consume()
                             break
+                        }
+
+                        if (isHolding) {
+                            // Ignore swipes while a long-press is in progress.
+                            touchPos = current.position
+                            current.consume()
+                            continue
                         }
 
                         val currentPos = current.position
@@ -1295,6 +1351,9 @@ private fun AndroidTvTouchpad(
                                 activeDirection = null
                             }
                         }
+                    }
+                    } finally {
+                        if (isHolding) currentOnHoldCenter?.invoke(false)
                     }
 
                     isTouched = false

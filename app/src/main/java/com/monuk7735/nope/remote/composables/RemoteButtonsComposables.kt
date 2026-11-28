@@ -1,5 +1,6 @@
 package com.monuk7735.nope.remote.composables
 
+import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -278,26 +279,21 @@ fun RemoteButtonSingle(
     containerColor: Color? = null,
     contentColor: Color? = null,
     onClick: () -> Unit,
+    onHold: ((pressed: Boolean) -> Unit)? = null,
 ) {
     val size = 72.dp
     val effectiveContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val effectiveContent = contentColor ?: MaterialTheme.colorScheme.primary
 
-    Surface(
-        modifier =
+    val shape = RoundedCornerShape(20.dp)
+    val baseModifier =
         Modifier.offset(
             x = with(LocalDensity.current) { offsetX.toDp() },
             y = with(LocalDensity.current) { offsetY.toDp() },
         )
             .size(size)
-            .padding(4.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = effectiveContainer,
-        tonalElevation = 6.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, effectiveContent.copy(alpha = 0.15f)),
-        onClick = onClick,
-    ) {
+            .padding(4.dp)
+    val content: @Composable () -> Unit = {
         Box(
             modifier =
             Modifier.fillMaxSize()
@@ -333,6 +329,30 @@ fun RemoteButtonSingle(
                 )
             }
         }
+    }
+
+    if (onHold == null) {
+        Surface(
+            modifier = baseModifier,
+            shape = shape,
+            color = effectiveContainer,
+            tonalElevation = 6.dp,
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, effectiveContent.copy(alpha = 0.15f)),
+            onClick = onClick,
+            content = content,
+        )
+    } else {
+        // Android TV buttons: tap sends a short press, holding sends a real long-press.
+        Surface(
+            modifier = baseModifier.clip(shape).tapOrHold(onTap = onClick, onHold = onHold),
+            shape = shape,
+            color = effectiveContainer,
+            tonalElevation = 6.dp,
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, effectiveContent.copy(alpha = 0.15f)),
+            content = content,
+        )
     }
 }
 
@@ -890,6 +910,7 @@ fun RemoteDPadCluster(
     onLeft: () -> Unit,
     onRight: () -> Unit,
     onCenter: () -> Unit,
+    onCenterHold: ((pressed: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     size: Dp = 220.dp,
 ) {
@@ -990,12 +1011,14 @@ fun RemoteDPadCluster(
 
             // Center OK Button
             Surface(
-                modifier = Modifier.size(size * 0.38f),
+                modifier = Modifier
+                    .size(size * 0.38f)
+                    .clip(CircleShape)
+                    .tapOrHold(onTap = onCenter, onHold = onCenterHold),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
                 tonalElevation = 4.dp,
                 shadowElevation = 2.dp,
-                onClick = onCenter,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -1016,6 +1039,8 @@ fun RemoteSystemButtonsRow(
     onHome: () -> Unit,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    onBackHold: ((pressed: Boolean) -> Unit)? = null,
+    onHomeHold: ((pressed: Boolean) -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -1036,7 +1061,7 @@ fun RemoteSystemButtonsRow(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(onClick = onBack),
+                    .tapOrHold(onTap = onBack, onHold = onBackHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1058,7 +1083,7 @@ fun RemoteSystemButtonsRow(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clickable(onClick = onHome),
+                    .tapOrHold(onTap = onHome, onHold = onHomeHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

@@ -472,6 +472,7 @@ fun AndroidTvDefaultRemote(
     onSendKey: (Remotemessage.RemoteKeyCode) -> Unit,
     onOpenKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
+    onSendKeyHold: ((Remotemessage.RemoteKeyCode, Boolean) -> Unit)? = null,
 ) {
     val offScreenNonDigits = tvDevice.getAllOffScreenNonDigits()
     val digits = tvDevice.getAllDigits()
@@ -500,6 +501,9 @@ fun AndroidTvDefaultRemote(
             onLeft = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT) },
             onRight = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT) },
             onCenter = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER) },
+            onCenterHold = onSendKeyHold?.let { hold ->
+                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed) }
+            },
         )
 
         // 3. System Section: Joined System Row (Back | Home | Menu)
@@ -508,6 +512,12 @@ fun AndroidTvDefaultRemote(
             onHome = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
             onMenu = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
             modifier = Modifier.fillMaxWidth(0.92f),
+            onBackHold = onSendKeyHold?.let { hold ->
+                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_BACK, pressed) }
+            },
+            onHomeHold = onSendKeyHold?.let { hold ->
+                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed) }
+            },
         )
 
         // 4. Bottom Controls: Numbers on left, Joined Volume in center, Extras on right
@@ -558,12 +568,14 @@ fun AndroidTvUniversalRemote(
     layoutLimits: Rect,
     onSendKey: (Remotemessage.RemoteKeyCode) -> Unit,
     onOpenKeyboard: () -> Unit,
+    onSendKeyHold: ((Remotemessage.RemoteKeyCode, Boolean) -> Unit)? = null,
 ) {
     if (tvDevice.onScreenButtons == null) {
         AndroidTvDefaultRemote(
             tvDevice = tvDevice,
             onSendKey = onSendKey,
             onOpenKeyboard = onOpenKeyboard,
+            onSendKeyHold = onSendKeyHold,
         )
     } else {
         Box(
@@ -638,6 +650,11 @@ fun AndroidTvUniversalRemote(
                             button.getRemoteKeyCode()?.let { onSendKey(it) }
                         }
                     },
+                    onHold = button.getRemoteKeyCode()
+                        ?.takeIf { !button.isKeyboardAction() }
+                        ?.let { key ->
+                            onSendKeyHold?.let { hold -> { pressed: Boolean -> hold(key, pressed) } }
+                        },
                 )
             }
 
