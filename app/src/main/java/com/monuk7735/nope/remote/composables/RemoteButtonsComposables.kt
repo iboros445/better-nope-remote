@@ -283,8 +283,8 @@ fun RemoteButtonSingle(
     contentColor: Color? = null,
     onClick: () -> Unit,
     onHold: ((pressed: Boolean) -> Unit)? = null,
+    size: Dp = 72.dp,
 ) {
-    val size = 72.dp
     val effectiveContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val effectiveContent = contentColor ?: MaterialTheme.colorScheme.primary
 
@@ -317,7 +317,7 @@ fun RemoteButtonSingle(
                 Icon(
                     imageVector = icon,
                     contentDescription = name,
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(size * 0.39f),
                     tint = effectiveContent,
                 )
             } else {

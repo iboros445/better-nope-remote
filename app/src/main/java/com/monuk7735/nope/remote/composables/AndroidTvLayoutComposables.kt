@@ -611,6 +611,12 @@ fun AndroidTvUniversalRemote(
             val gridSizeXPx = if (effectiveWidth > 0) effectiveWidth / hCount.toFloat() else 0f
             val gridSizeYPx = if (effectiveHeight > 0) effectiveHeight / vCount.toFloat() else 0f
             val buttonSize = LocalDensity.current.run { 72.dp.toPx() }
+            // Buttons shrink to fit their grid cell when the remote area is small (e.g. below the
+            // now-playing card), instead of overlapping neighbours. buttonSize stays the nominal
+            // size for mapping legacy pixel offsets to cells.
+            val smallestCell = listOf(gridSizeXPx, gridSizeYPx).filter { it > 0f }.minOrNull()
+            val fittedPx = if (smallestCell != null) minOf(buttonSize, smallestCell * 0.94f) else buttonSize
+            val fittedDp = with(LocalDensity.current) { fittedPx.toDp() }
 
             tvDevice.getEffectiveOnScreenButtons().forEach { button ->
                 val col = button.gridCol ?: if (gridSizeXPx > 0) {
@@ -627,12 +633,12 @@ fun AndroidTvUniversalRemote(
                 }
 
                 val posX = if (gridSizeXPx > 0) {
-                    gridSizeXPx * col + (gridSizeXPx - buttonSize) / 2
+                    gridSizeXPx * col + (gridSizeXPx - fittedPx) / 2
                 } else {
                     button.offsetX
                 }
                 val posY = if (gridSizeYPx > 0) {
-                    gridSizeYPx * row + (gridSizeYPx - buttonSize) / 2
+                    gridSizeYPx * row + (gridSizeYPx - fittedPx) / 2
                 } else {
                     button.offsetY
                 }
@@ -650,6 +656,7 @@ fun AndroidTvUniversalRemote(
                     textIcon = button.getTextIcon(),
                     offsetX = posX,
                     offsetY = posY,
+                    size = fittedDp,
                     contentColor = contentColor,
                     onClick = {
                         if (button.isKeyboardAction()) {
@@ -667,12 +674,12 @@ fun AndroidTvUniversalRemote(
             }
 
             val numberPosX =
-                if (gridSizeXPx > 0) gridSizeXPx * 0 + (gridSizeXPx - buttonSize) / 2 else 0f
+                if (gridSizeXPx > 0) gridSizeXPx * 0 + (gridSizeXPx - fittedPx) / 2 else 0f
             val numberPosY =
                 if (gridSizeYPx >
                     0
                 ) {
-                    gridSizeYPx * (vCount - 1) + (gridSizeYPx - buttonSize) / 2
+                    gridSizeYPx * (vCount - 1) + (gridSizeYPx - fittedPx) / 2
                 } else {
                     0f
                 }
@@ -680,7 +687,7 @@ fun AndroidTvUniversalRemote(
                 if (gridSizeXPx >
                     0
                 ) {
-                    gridSizeXPx * (hCount - 1) + (gridSizeXPx - buttonSize) / 2
+                    gridSizeXPx * (hCount - 1) + (gridSizeXPx - fittedPx) / 2
                 } else {
                     0f
                 }
@@ -688,7 +695,7 @@ fun AndroidTvUniversalRemote(
                 if (gridSizeYPx >
                     0
                 ) {
-                    gridSizeYPx * (vCount - 1) + (gridSizeYPx - buttonSize) / 2
+                    gridSizeYPx * (vCount - 1) + (gridSizeYPx - fittedPx) / 2
                 } else {
                     0f
                 }
@@ -699,7 +706,7 @@ fun AndroidTvUniversalRemote(
                     digitButtons = digits,
                     offsetX = with(LocalDensity.current) { numberPosX.toDp() },
                     offsetY = with(LocalDensity.current) { numberPosY.toDp() },
-                    size = 72.dp,
+                    size = fittedDp,
                     onClick = { button ->
                         button.getRemoteKeyCode()?.let { onSendKey(it) }
                     },
@@ -712,7 +719,7 @@ fun AndroidTvUniversalRemote(
                     extraButtons = offScreenNonDigits,
                     offsetX = with(LocalDensity.current) { extraPosX.toDp() },
                     offsetY = with(LocalDensity.current) { extraPosY.toDp() },
-                    size = 72.dp,
+                    size = fittedDp,
                     onClick = { button ->
                         if (button.isKeyboardAction()) {
                             onOpenKeyboard()
