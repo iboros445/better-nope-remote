@@ -107,6 +107,14 @@ import kotlinx.coroutines.withContext
 
 private const val AUTO_RECONNECT_DELAY_MS = 3000L
 
+/** Touchpad: rest the finger this long after a swipe to start repeating that direction. */
+private const val TOUCHPAD_REPEAT_DELAY_MS = 350L
+private const val TOUCHPAD_REPEAT_INTERVAL_MS = 120L
+
+/** Swipe speed (px/ms) at which a step needs half the distance. */
+private const val TOUCHPAD_SPEED_FOR_DOUBLE = 1.2f
+private const val TOUCHPAD_MAX_STEPS_PER_EVENT = 4
+
 enum class PairingStatus {
     IDLE,
     PAIRING,
@@ -1346,99 +1354,138 @@ private fun AndroidTvTouchpad(
                     val downTime = System.currentTimeMillis()
                     val startPos = down.position
                     var lastTriggerPos = down.position
+                    var lastPos = down.position
+                    var lastEventTime = downTime
+                    var lastMoveTime = downTime
+                    var lastRepeatTime = 0L
+                    var lastDirectionKey: Remotemessage.RemoteKeyCode? = null
                     var totalMoved = 0f
                     var isSwipeTriggered = false
+                    var isMultiTouch = false
 
                     touchPos = down.position
                     isTouched = true
+
+                    fun sendDirection(key: Remotemessage.RemoteKeyCode, times: Int = 1) {
+                        repeat(times) { onSendKey(key) }
+                        activeDirection = when (key) {
+                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP -> TouchpadDirection.UP
+                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN -> TouchpadDirection.DOWN
+                            Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT -> TouchpadDirection.LEFT
+                            else -> TouchpadDirection.RIGHT
+                        }
+                        coroutineScope.launch {
+                            delay(200)
+                            activeDirection = null
+                        }
+                    }
 
                     // Holding still on the pad sends a real long-press of OK:
                     // START_LONG once the hold threshold passes, END_LONG on release.
                     var isHolding = false
                     try {
-                    while (true) {
-                        val canStartHold = currentOnHoldCenter != null && !isHolding &&
-                            !isSwipeTriggered && totalMoved < touchSlop
-                        val event = if (canStartHold) {
-                            val remaining =
-                                HOLD_THRESHOLD_MS - (System.currentTimeMillis() - downTime)
-                            if (remaining > 0) {
-                                withTimeoutOrNull(remaining) {
+                        while (true) {
+                            val now = System.currentTimeMillis()
+                            // When to wake up without a pointer event: to start a long OK,
+                            // or to auto-repeat the last swipe direction while the finger rests.
+                            val timeout: Long? = when {
+                                currentOnHoldCenter != null && !isHolding && !isSwipeTriggered &&
+                                    !isMultiTouch && totalMoved < touchSlop ->
+                                    HOLD_THRESHOLD_MS - (now - downTime)
+                                isSwipeTriggered && lastDirectionKey != null && !isMultiTouch ->
+                                    if (lastRepeatTime == 0L) {
+                                        TOUCHPAD_REPEAT_DELAY_MS - (now - lastMoveTime)
+                                    } else {
+                                        TOUCHPAD_REPEAT_INTERVAL_MS - (now - lastRepeatTime)
+                                    }
+                                else -> null
+                            }
+                            val event = when {
+                                timeout == null -> awaitPointerEvent(PointerEventPass.Main)
+                                timeout > 0 -> withTimeoutOrNull(timeout) {
                                     awaitPointerEvent(PointerEventPass.Main)
                                 }
-                            } else {
-                                null
+                                else -> null
                             }
-                        } else {
-                            awaitPointerEvent(PointerEventPass.Main)
-                        }
-                        if (event == null) {
-                            isHolding = true
-                            currentOnHoldCenter?.invoke(true)
-                            continue
-                        }
-                        val current = event.changes.firstOrNull { it.id == down.id } ?: break
-
-                        if (!current.pressed) {
-                            val duration = System.currentTimeMillis() - downTime
-                            if (!isHolding && !isSwipeTriggered && totalMoved < touchSlop &&
-                                duration < 600
-                            ) {
-                                onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
-                            }
-                            current.consume()
-                            break
-                        }
-
-                        if (isHolding) {
-                            // Ignore swipes while a long-press is in progress.
-                            touchPos = current.position
-                            current.consume()
-                            continue
-                        }
-
-                        val currentPos = current.position
-                        touchPos = currentPos
-
-                        val dxTotal = currentPos.x - startPos.x
-                        val dyTotal = currentPos.y - startPos.y
-                        val distTotal = sqrt(dxTotal * dxTotal + dyTotal * dyTotal)
-                        if (distTotal > totalMoved) totalMoved = distTotal
-
-                        val dxStep = currentPos.x - lastTriggerPos.x
-                        val dyStep = currentPos.y - lastTriggerPos.y
-
-                        val thresholdToUse =
-                            if (!isSwipeTriggered) swipeThreshold else continuousStep
-
-                        if (abs(dxStep) >= thresholdToUse || abs(dyStep) >= thresholdToUse) {
-                            if (abs(dxStep) > abs(dyStep)) {
-                                if (dxStep > 0) {
-                                    activeDirection = TouchpadDirection.RIGHT
-                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT)
+                            if (event == null) {
+                                if (!isSwipeTriggered) {
+                                    isHolding = true
+                                    currentOnHoldCenter?.invoke(true)
                                 } else {
-                                    activeDirection = TouchpadDirection.LEFT
-                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT)
+                                    lastDirectionKey?.let { sendDirection(it) }
+                                    lastRepeatTime = System.currentTimeMillis()
                                 }
-                            } else {
-                                if (dyStep > 0) {
-                                    activeDirection = TouchpadDirection.DOWN
-                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN)
-                                } else {
-                                    activeDirection = TouchpadDirection.UP
-                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP)
-                                }
+                                continue
                             }
-                            isSwipeTriggered = true
-                            lastTriggerPos = currentPos
-                            current.consume()
 
-                            coroutineScope.launch {
-                                delay(200)
-                                activeDirection = null
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2 && !isSwipeTriggered && !isHolding) {
+                                isMultiTouch = true
+                            }
+
+                            if (pressed.isEmpty()) {
+                                // All fingers lifted.
+                                val duration = System.currentTimeMillis() - downTime
+                                if (isMultiTouch && !isSwipeTriggered) {
+                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK)
+                                } else if (!isHolding && !isSwipeTriggered && totalMoved < touchSlop &&
+                                    duration < 600
+                                ) {
+                                    onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER)
+                                }
+                                event.changes.forEach { it.consume() }
+                                break
+                            }
+
+                            val current = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
+                            val currentPos = current.position
+                            touchPos = currentPos
+
+                            if (isHolding || isMultiTouch) {
+                                // No swiping during a long-press or a two-finger tap.
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
+
+                            val nowEvent = System.currentTimeMillis()
+                            val moved = (currentPos - lastPos).getDistance()
+                            val speed = moved / (nowEvent - lastEventTime).coerceAtLeast(1L) // px per ms
+                            if (moved > touchSlop / 2) {
+                                lastMoveTime = nowEvent
+                                lastRepeatTime = 0L
+                            }
+                            lastPos = currentPos
+                            lastEventTime = nowEvent
+
+                            val dxTotal = currentPos.x - startPos.x
+                            val dyTotal = currentPos.y - startPos.y
+                            val distTotal = sqrt(dxTotal * dxTotal + dyTotal * dyTotal)
+                            if (distTotal > totalMoved) totalMoved = distTotal
+
+                            val dxStep = currentPos.x - lastTriggerPos.x
+                            val dyStep = currentPos.y - lastTriggerPos.y
+
+                            // Faster swipes need less distance per step (acceleration).
+                            val speedFactor = (1f + speed / TOUCHPAD_SPEED_FOR_DOUBLE).coerceIn(1f, 3f)
+                            val step = if (!isSwipeTriggered) swipeThreshold else continuousStep / speedFactor
+
+                            if (abs(dxStep) >= step || abs(dyStep) >= step) {
+                                val horizontal = abs(dxStep) > abs(dyStep)
+                                val key = when {
+                                    horizontal && dxStep > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_RIGHT
+                                    horizontal -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_LEFT
+                                    dyStep > 0 -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_DOWN
+                                    else -> Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP
+                                }
+                                val distance = if (horizontal) abs(dxStep) else abs(dyStep)
+                                val times = (distance / step).toInt().coerceIn(1, TOUCHPAD_MAX_STEPS_PER_EVENT)
+                                sendDirection(key, times)
+                                lastDirectionKey = key
+                                isSwipeTriggered = true
+                                lastTriggerPos = currentPos
+                                current.consume()
                             }
                         }
-                    }
                     } finally {
                         if (isHolding) currentOnHoldCenter?.invoke(false)
                     }
