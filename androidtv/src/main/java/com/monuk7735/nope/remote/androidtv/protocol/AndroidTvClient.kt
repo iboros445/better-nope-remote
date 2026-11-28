@@ -160,15 +160,25 @@ class AndroidTvClient(private val sslManager: AndroidTvSslManager) {
                     retryCount = 0
 
                     // Read loop
+                    var receivedAnyMessage = false
                     while (isActive && !isExplicitDisconnect) {
                         val messageBytes = try {
                             VarintFraming.readFramedMessage(input)
                         } catch (e: Exception) {
+                            // Newer Android TV Remote Service versions accept the TLS
+                            // handshake from an unknown client certificate and then close
+                            // the socket before sending anything. Surface that to the
+                            // outer handler so it is treated as "needs pairing" instead
+                            // of a generic "connection lost".
+                            if (!receivedAnyMessage && isActive && !isExplicitDisconnect) {
+                                throw e
+                            }
                             if (isActive && !isExplicitDisconnect) {
                                 Log.w(TAG, "Connection lost during read", e)
                             }
                             break
                         }
+                        receivedAnyMessage = true
 
                         val msg = Remotemessage.RemoteMessage.parseFrom(messageBytes)
                         Log.d(
