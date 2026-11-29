@@ -1,0 +1,1 @@
+- Custom layouts look like the default remote: a full D-pad becomes one round D-pad, keys side by side join into a pill (e.g. Back | Home | Menu), Volume/Channel up+down become a rocker, and buttons are bigger (fill their grid cell, up to 84dp). Arrow keys on the D-pad can be held.

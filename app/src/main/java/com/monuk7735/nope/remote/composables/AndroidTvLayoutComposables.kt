@@ -1,6 +1,16 @@
 package com.monuk7735.nope.remote.composables
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -611,14 +621,18 @@ fun AndroidTvUniversalRemote(
             val gridSizeXPx = if (effectiveWidth > 0) effectiveWidth / hCount.toFloat() else 0f
             val gridSizeYPx = if (effectiveHeight > 0) effectiveHeight / vCount.toFloat() else 0f
             val buttonSize = LocalDensity.current.run { 72.dp.toPx() }
-            // Buttons shrink to fit their grid cell when the remote area is small (e.g. below the
-            // now-playing card), instead of overlapping neighbours. buttonSize stays the nominal
-            // size for mapping legacy pixel offsets to cells.
+            val maxButtonPx = LocalDensity.current.run { 84.dp.toPx() }
+            // Buttons fill most of their grid cell (up to 84dp) instead of a fixed 72dp square
+            // that the short rows below the now-playing card squeezed down. buttonSize stays the
+            // nominal size for mapping legacy pixel offsets to cells.
             val smallestCell = listOf(gridSizeXPx, gridSizeYPx).filter { it > 0f }.minOrNull()
-            val fittedPx = if (smallestCell != null) minOf(buttonSize, smallestCell * 0.94f) else buttonSize
+            val fittedPx = if (smallestCell != null) minOf(maxButtonPx, smallestCell * 0.9f) else buttonSize
             val fittedDp = with(LocalDensity.current) { fittedPx.toDp() }
+            val insetX = if (gridSizeXPx > 0) (gridSizeXPx - fittedPx) / 2 else 0f
+            val insetY = if (gridSizeYPx > 0) (gridSizeYPx - fittedPx) / 2 else 0f
+            val density = LocalDensity.current
 
-            tvDevice.getEffectiveOnScreenButtons().forEach { button ->
+            val placed = tvDevice.getEffectiveOnScreenButtons().map { button ->
                 val col = button.gridCol ?: if (gridSizeXPx > 0) {
                     val cx = button.offsetX + buttonSize / 2f
                     (cx / gridSizeXPx).toInt().coerceIn(0, hCount - 1)
@@ -631,50 +645,91 @@ fun AndroidTvUniversalRemote(
                 } else {
                     0
                 }
+                PlacedTvButton(button, col, row)
+            }
 
-                val posX = if (gridSizeXPx > 0) {
-                    gridSizeXPx * col + (gridSizeXPx - fittedPx) / 2
-                } else {
-                    button.offsetX
-                }
-                val posY = if (gridSizeYPx > 0) {
-                    gridSizeYPx * row + (gridSizeYPx - fittedPx) / 2
-                } else {
-                    button.offsetY
-                }
+            fun holdFor(button: AndroidTvButtonDBModel): ((Boolean) -> Unit)? =
+                button.getRemoteKeyCode()
+                    ?.takeIf { !button.isKeyboardAction() }
+                    ?.let { key -> onSendKeyHold?.let { hold -> { pressed: Boolean -> hold(key, pressed) } } }
 
-                val isPower = button.keyCodeName.contains("POWER")
-                val contentColor = if (isPower) {
-                    MaterialTheme.colorScheme.error
+            fun press(button: AndroidTvButtonDBModel) {
+                if (button.isKeyboardAction()) {
+                    onOpenKeyboard()
                 } else {
-                    null
+                    button.getRemoteKeyCode()?.let { onSendKey(it) }
                 }
+            }
 
-                RemoteButtonSingle(
-                    name = button.name,
-                    icon = button.getIcon(),
-                    textIcon = button.getTextIcon(),
-                    offsetX = posX,
-                    offsetY = posY,
-                    size = fittedDp,
-                    contentColor = contentColor,
-                    onClick = {
-                        if (button.isKeyboardAction()) {
-                            onOpenKeyboard()
-                        } else {
-                            button.getRemoteKeyCode()?.let { onSendKey(it) }
+            if (gridSizeXPx > 0 && gridSizeYPx > 0) {
+                groupCustomLayout(placed).forEach { group ->
+                    when (group) {
+                        is TvLayoutGroup.DPad -> {
+                            val sidePx = minOf(gridSizeXPx, gridSizeYPx) * 3f * 0.98f
+                            val cx = gridSizeXPx * (group.centerCol + 0.5f)
+                            val cy = gridSizeYPx * (group.centerRow + 0.5f)
+                            RemoteDPadCluster(
+                                size = with(density) { sidePx.toDp() },
+                                modifier = Modifier.offset(
+                                    x = with(density) { (cx - sidePx / 2).toDp() },
+                                    y = with(density) { (cy - sidePx / 2).toDp() },
+                                ),
+                                onUp = { press(group.up) },
+                                onDown = { press(group.down) },
+                                onLeft = { press(group.left) },
+                                onRight = { press(group.right) },
+                                onCenter = { press(group.center) },
+                                onCenterHold = holdFor(group.center),
+                                onUpHold = holdFor(group.up),
+                                onDownHold = holdFor(group.down),
+                                onLeftHold = holdFor(group.left),
+                                onRightHold = holdFor(group.right),
+                            )
                         }
-                    },
-                    onHold = button.getRemoteKeyCode()
-                        ?.takeIf { !button.isKeyboardAction() }
-                        ?.let { key ->
-                            onSendKeyHold?.let { hold -> { pressed: Boolean -> hold(key, pressed) } }
-                        },
-                )
+                        is TvLayoutGroup.Pill -> {
+                            val n = group.buttons.size
+                            val wPx = if (group.vertical) fittedPx else n * gridSizeXPx - 2 * insetX
+                            val hPx = if (group.vertical) n * gridSizeYPx - 2 * insetY else fittedPx
+                            RemoteKeyPill(
+                                buttons = group.buttons,
+                                vertical = group.vertical,
+                                onPress = { press(it) },
+                                holdFor = { holdFor(it) },
+                                modifier = Modifier
+                                    .offset(
+                                        x = with(density) { (gridSizeXPx * group.col + insetX).toDp() },
+                                        y = with(density) { (gridSizeYPx * group.row + insetY).toDp() },
+                                    )
+                                    .size(
+                                        width = with(density) { wPx.toDp() },
+                                        height = with(density) { hPx.toDp() },
+                                    ),
+                            )
+                        }
+                        is TvLayoutGroup.Single -> {
+                            val button = group.placed.button
+                            RemoteButtonSingle(
+                                name = button.name,
+                                icon = button.getIcon(),
+                                textIcon = button.getTextIcon(),
+                                offsetX = gridSizeXPx * group.placed.col + insetX,
+                                offsetY = gridSizeYPx * group.placed.row + insetY,
+                                size = fittedDp,
+                                contentColor = if (button.keyCodeName.contains("POWER")) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    null
+                                },
+                                onClick = { press(button) },
+                                onHold = holdFor(button),
+                            )
+                        }
+                    }
+                }
             }
 
             val numberPosX =
-                if (gridSizeXPx > 0) gridSizeXPx * 0 + (gridSizeXPx - fittedPx) / 2 else 0f
+                if (gridSizeXPx > 0) gridSizeXPx * 0 + insetX else 0f
             val numberPosY =
                 if (gridSizeYPx >
                     0
@@ -728,6 +783,91 @@ fun AndroidTvUniversalRemote(
                         }
                     },
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Neighbouring keys of a custom layout joined into one pill (like Back | Home | Menu or the
+ * volume rocker on the default remote). Each key keeps its own tap and long-press.
+ */
+@Composable
+private fun RemoteKeyPill(
+    buttons: List<AndroidTvButtonDBModel>,
+    vertical: Boolean,
+    onPress: (AndroidTvButtonDBModel) -> Unit,
+    holdFor: (AndroidTvButtonDBModel) -> ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.padding(4.dp)) {
+        val thickness = if (vertical) maxWidth else maxHeight
+        val iconSize = minOf(thickness * 0.42f, 28.dp)
+        val dividerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(thickness / 2),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, dividerColor),
+        ) {
+            val segment: @Composable (AndroidTvButtonDBModel, Modifier) -> Unit = { button, mod ->
+                val tint = if (button.keyCodeName.contains("POWER")) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                Box(
+                    modifier = mod.tapOrHold(onTap = { onPress(button) }, onHold = holdFor(button)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val icon = button.getIcon()
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = button.name,
+                            tint = tint,
+                            modifier = Modifier.size(iconSize),
+                        )
+                    } else {
+                        Text(
+                            text = button.getTextIcon() ?: formatButtonLabel(button.name),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tint,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (vertical) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    buttons.forEachIndexed { i, button ->
+                        if (i > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.fillMaxWidth(0.55f),
+                                thickness = 1.dp,
+                                color = dividerColor,
+                            )
+                        }
+                        segment(button, Modifier.weight(1f).fillMaxWidth())
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    buttons.forEachIndexed { i, button ->
+                        if (i > 0) {
+                            VerticalDivider(
+                                modifier = Modifier.fillMaxHeight(0.5f),
+                                thickness = 1.dp,
+                                color = dividerColor,
+                            )
+                        }
+                        segment(button, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
             }
         }
     }

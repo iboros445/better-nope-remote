@@ -916,6 +916,10 @@ fun RemoteDPadCluster(
     onCenterHold: ((pressed: Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
     size: Dp = 220.dp,
+    onUpHold: ((pressed: Boolean) -> Unit)? = null,
+    onDownHold: ((pressed: Boolean) -> Unit)? = null,
+    onLeftHold: ((pressed: Boolean) -> Unit)? = null,
+    onRightHold: ((pressed: Boolean) -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier
@@ -947,7 +951,7 @@ fun RemoteDPadCluster(
                     .fillMaxWidth()
                     .height(size * 0.35f)
                     .clip(RoundedCornerShape(topStart = size / 2, topEnd = size / 2))
-                    .clickable(onClick = onUp),
+                    .tapOrHold(onTap = onUp, onHold = onUpHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -965,7 +969,7 @@ fun RemoteDPadCluster(
                     .fillMaxWidth()
                     .height(size * 0.35f)
                     .clip(RoundedCornerShape(bottomStart = size / 2, bottomEnd = size / 2))
-                    .clickable(onClick = onDown),
+                    .tapOrHold(onTap = onDown, onHold = onDownHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -983,7 +987,7 @@ fun RemoteDPadCluster(
                     .width(size * 0.35f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(topStart = size / 2, bottomStart = size / 2))
-                    .clickable(onClick = onLeft),
+                    .tapOrHold(onTap = onLeft, onHold = onLeftHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1001,7 +1005,7 @@ fun RemoteDPadCluster(
                     .width(size * 0.35f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(topEnd = size / 2, bottomEnd = size / 2))
-                    .clickable(onClick = onRight),
+                    .tapOrHold(onTap = onRight, onHold = onRightHold),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
