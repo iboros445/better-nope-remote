@@ -68,6 +68,8 @@ import com.monuk7735.nope.remote.composables.LogOutputView
 import com.monuk7735.nope.remote.composables.RepositoryPreference
 import com.monuk7735.nope.remote.composables.SettingsGroup
 import com.monuk7735.nope.remote.composables.SingleChoicePreference
+import com.monuk7735.nope.remote.composables.hasAirRemoteSensors
+import androidx.compose.material.icons.outlined.Sensors
 import com.monuk7735.nope.remote.composables.SwitchPreference
 import com.monuk7735.nope.remote.service.RepoState
 import com.monuk7735.nope.remote.ui.theme.NopeRemoteTheme
@@ -228,6 +230,25 @@ class SettingsActivity : ComponentActivity() {
                                     viewModel.saveSettings(applicationContext)
                                 },
                             )
+
+                            if (hasAirRemoteSensors(applicationContext)) {
+                                val airSensitivity by viewModel
+                                    .androidTvAirSensitivitySettingsValue
+                                    .observeAsState(1)
+                                val airOptions = listOf("Low", "Medium", "High")
+                                SingleChoicePreference(
+                                    title = "Air remote sensitivity",
+                                    summary = airOptions.getOrElse(airSensitivity) { "Medium" } +
+                                        " · how little you need to move the phone per step (remote menu → Air remote)",
+                                    icon = Icons.Outlined.Sensors,
+                                    options = airOptions,
+                                    selectedOption = airSensitivity,
+                                    onOptionSelected = {
+                                        viewModel.androidTvAirSensitivitySettingsValue.value = it
+                                        viewModel.saveSettings(applicationContext)
+                                    },
+                                )
+                            }
 
                             val volumeKeyControl by viewModel
                                 .androidTvVolumeKeysSettingsValue

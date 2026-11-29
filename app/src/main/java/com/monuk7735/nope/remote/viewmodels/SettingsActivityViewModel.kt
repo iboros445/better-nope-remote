@@ -33,6 +33,7 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
     var androidTvAutoKeyboardSettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
     var androidTvOpenLastTvSettingsValue: MutableLiveData<Boolean> = MutableLiveData<Boolean>()
     var androidTvDpadModeSettingsValue: MutableLiveData<Int> = MutableLiveData<Int>()
+    var androidTvAirSensitivitySettingsValue: MutableLiveData<Int> = MutableLiveData<Int>()
 
     init {
         vibrateSettingsValue.value =
@@ -64,6 +65,8 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
             settingsPreferences.getBoolean("pref_open_last_tv", true)
         androidTvDpadModeSettingsValue.value =
             settingsPreferences.getInt("pref_android_tv_dpad_mode", 0)
+        androidTvAirSensitivitySettingsValue.value =
+            settingsPreferences.getInt("pref_android_tv_air_sensitivity", 1)
     }
 
     fun clearCommandOutput() {
@@ -180,6 +183,10 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
             .putInt(
                 "pref_android_tv_dpad_mode",
                 androidTvDpadModeSettingsValue.value ?: 0,
+            )
+            .putInt(
+                "pref_android_tv_air_sensitivity",
+                androidTvAirSensitivitySettingsValue.value ?: 1,
             )
             .apply()
     }

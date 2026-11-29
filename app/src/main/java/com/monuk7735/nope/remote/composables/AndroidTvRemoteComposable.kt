@@ -10,6 +10,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Gamepad
+import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Link
 import com.monuk7735.nope.remote.ui.theme.LiveGreen
 import com.monuk7735.nope.remote.service.TvRemoteTileService
@@ -254,6 +255,19 @@ private fun AndroidTvRemoteContent(
     var validationErrorMessage by remember { mutableStateOf("") }
     var layoutLimits by remember { mutableStateOf(Rect(Offset.Zero, 0f)) }
     var showTouchpad by remember(dpadMode) { mutableStateOf(dpadMode == 1) }
+    // Air remote: point the phone to move the TV's focus (needs a gyroscope).
+    val hasAirSensors = remember(context) { hasAirRemoteSensors(context) }
+    var airMode by remember {
+        mutableStateOf(prefs.getBoolean("pref_android_tv_air_mode", false))
+    }
+    var airSensitivity by remember {
+        mutableIntStateOf(prefs.getInt("pref_android_tv_air_sensitivity", 1))
+    }
+    val showAir = airMode && hasAirSensors
+    fun setAirMode(on: Boolean) {
+        airMode = on
+        prefs.edit().putBoolean("pref_android_tv_air_mode", on).apply()
+    }
     var headerCollapsed by remember {
         mutableStateOf(prefs.getBoolean("pref_android_tv_header_collapsed", false))
     }
@@ -279,6 +293,9 @@ private fun AndroidTvRemoteContent(
             SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
                 if (key == "pref_android_tv_dpad_mode") {
                     dpadMode = sp.getInt("pref_android_tv_dpad_mode", 0)
+                }
+                if (key == "pref_android_tv_air_sensitivity") {
+                    airSensitivity = sp.getInt("pref_android_tv_air_sensitivity", 1)
                 }
             }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -795,7 +812,7 @@ private fun AndroidTvRemoteContent(
         null
     }
     // The mic sits with Back/Home on the built-in layouts; custom grids keep it in the top bar.
-    val micInControls = baseTvDevice.onScreenButtons == null || (showTouchpad && dpadMode == 1)
+    val micInControls = baseTvDevice.onScreenButtons == null || (showTouchpad && dpadMode == 1) || showAir
 
     // The remote quietly takes on the colour of what's playing.
     val tvIsOn by client.isOn.collectAsState()
@@ -855,7 +872,17 @@ private fun AndroidTvRemoteContent(
                                 size = 44.dp,
                             )
                         }
-                        if (dpadMode == 1 && isPaired) {
+                        if (showAir && isPaired) {
+                            PebbleIconButton(
+                                icon = Icons.Outlined.Gamepad,
+                                contentDescription = "Leave air remote",
+                                style = PebbleStyle.Accent,
+                                onClick = {
+                                    vibrate()
+                                    setAirMode(false)
+                                },
+                            )
+                        } else if (dpadMode == 1 && isPaired) {
                             PebbleIconButton(
                                 icon = if (showTouchpad) Icons.Outlined.Gamepad else Icons.Outlined.TouchApp,
                                 contentDescription = if (showTouchpad) "Show D-pad" else "Show touchpad",
@@ -899,6 +926,27 @@ private fun AndroidTvRemoteContent(
                                                 menuOpen = false
                                                 vibrate()
                                                 toggleLiveRemote()
+                                            },
+                                        )
+                                    }
+                                    if (hasAirSensors) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (showAir) "Leave air remote" else "Air remote") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Outlined.Sensors,
+                                                    contentDescription = null,
+                                                    tint = if (showAir) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                vibrate()
+                                                setAirMode(!showAir)
                                             },
                                         )
                                     }
@@ -987,6 +1035,30 @@ private fun AndroidTvRemoteContent(
                             layoutLimits = layoutLimits,
                             hCount = gridHCount,
                             vCount = gridVCount,
+                        )
+                    }
+                } else if (showAir) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        // Air remote: hold the pad and point the phone.
+                        AirRemotePad(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(min = 180.dp, max = 400.dp),
+                            onSendKey = { sendKey(it) },
+                            sensitivity = airSensitivity,
+                        )
+                        AndroidTvRemoteKeys(
+                            tvDevice = baseTvDevice,
+                            onSendKey = { sendKey(it) },
+                            onOpenKeyboard = { showKeyboardDialog = true },
+                            onSendKeyHold = { key, pressed -> sendKeyHold(key, pressed) },
+                            micKey = micKey,
                         )
                     }
                 } else if (showTouchpad && dpadMode == 1) {
