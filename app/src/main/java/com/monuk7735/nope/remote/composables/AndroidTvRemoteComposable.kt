@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
 import com.monuk7735.nope.remote.service.TvLiveRemoteService
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.PushPin
 import androidx.core.content.ContextCompat
@@ -265,6 +267,9 @@ private fun AndroidTvRemoteContent(
     var validationErrorMessage by remember { mutableStateOf("") }
     var layoutLimits by remember { mutableStateOf(Rect(Offset.Zero, 0f)) }
     var showTouchpad by remember(dpadMode) { mutableStateOf(dpadMode == 1) }
+    var headerCollapsed by remember {
+        mutableStateOf(prefs.getBoolean("pref_android_tv_header_collapsed", false))
+    }
 
     val hasChanges = isEditingLayout &&
         (
@@ -960,22 +965,37 @@ private fun AndroidTvRemoteContent(
                     client = client,
                     connectionLabel = null,
                     onFeedback = { vibrate() },
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                    modifier = Modifier
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+                        .animateContentSize(),
                     onPower = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
-                )
-                AppLauncherRow(
-                    apps = launcherApps,
-                    seenApps = seenApps,
-                    onLaunch = { app ->
-                        vibrate()
-                        client.launchApp(app.link)
+                    // Folding only matters in portrait, where the header steals D-pad space.
+                    collapsed = headerCollapsed && !isLandscape,
+                    onToggleCollapsed = if (isLandscape) {
+                        null
+                    } else {
+                        {
+                            vibrate()
+                            headerCollapsed = !headerCollapsed
+                            prefs.edit().putBoolean("pref_android_tv_header_collapsed", headerCollapsed).apply()
+                        }
                     },
-                    onSave = { apps ->
-                        appsStore.setFavourites(host, apps)
-                        launcherApps = apps
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                AnimatedVisibility(visible = !(headerCollapsed && !isLandscape)) {
+                    AppLauncherRow(
+                        apps = launcherApps,
+                        seenApps = seenApps,
+                        onLaunch = { app ->
+                            vibrate()
+                            client.launchApp(app.link)
+                        },
+                        onSave = { apps ->
+                            appsStore.setFavourites(host, apps)
+                            launcherApps = apps
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
             }
             val remoteControls: @Composable BoxScope.() -> Unit = {
                 if (isEditingLayout) {
@@ -1000,7 +1020,7 @@ private fun AndroidTvRemoteContent(
                         AndroidTvTouchpad(
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .heightIn(min = 160.dp, max = 320.dp),
+                                .heightIn(min = 160.dp, max = 420.dp),
                             onSendKey = { sendKey(it) },
                             onHoldCenter = { pressed ->
                                 sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)

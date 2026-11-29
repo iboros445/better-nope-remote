@@ -2,6 +2,7 @@ package com.monuk7735.nope.remote.composables
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,6 +75,8 @@ fun TvAppMonogram(app: TvApp, size: Int = 40) {
 /**
  * What's on the TV right now: foreground app, power state and volume.
  * Shown at the top of the remote; volume can be dragged or muted.
+ * When [onToggleCollapsed] is set, the card can fold down to a single slim line
+ * (app + power) so the controls below get more room.
  */
 @Composable
 fun NowPlayingBar(
@@ -80,6 +85,8 @@ fun NowPlayingBar(
     onFeedback: () -> Unit,
     modifier: Modifier = Modifier,
     onPower: (() -> Unit)? = null,
+    collapsed: Boolean = false,
+    onToggleCollapsed: (() -> Unit)? = null,
 ) {
     val currentApp by client.currentApp.collectAsState()
     val isOn by client.isOn.collectAsState()
@@ -100,28 +107,45 @@ fun NowPlayingBar(
         tonalElevation = 2.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        val monogramSize = if (collapsed) 28 else 40
+        Column(
+            modifier = Modifier.padding(
+                horizontal = 16.dp,
+                vertical = if (collapsed) 2.dp else 12.dp,
+            ),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (onToggleCollapsed != null) {
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onToggleCollapsed)
+                } else {
+                    Modifier
+                },
+            ) {
                 if (app != null && isOn != false) {
-                    TvAppMonogram(app)
+                    TvAppMonogram(app, size = monogramSize)
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(monogramSize.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isOn == false) "Standby" else "Now on TV",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!collapsed) {
+                        Text(
+                            text = if (isOn == false) "Standby" else "Now on TV",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (collapsed) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -146,9 +170,22 @@ fun NowPlayingBar(
                         )
                     }
                 }
+                if (onToggleCollapsed != null) {
+                    IconButton(onClick = onToggleCollapsed) {
+                        Icon(
+                            imageVector = if (collapsed) {
+                                Icons.Outlined.KeyboardArrowDown
+                            } else {
+                                Icons.Outlined.KeyboardArrowUp
+                            },
+                            contentDescription = if (collapsed) "Expand" else "Collapse",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
-            AnimatedVisibility(visible = volume.reported && volume.max > 0) {
+            AnimatedVisibility(visible = !collapsed && volume.reported && volume.max > 0) {
                 var dragValue by remember { mutableStateOf<Float?>(null) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

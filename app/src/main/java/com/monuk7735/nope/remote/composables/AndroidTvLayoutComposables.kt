@@ -492,7 +492,7 @@ fun AndroidTvDefaultRemote(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            val dpadSize = minOf(maxWidth * 0.8f, maxHeight, 240.dp)
+            val dpadSize = minOf(maxWidth * 0.88f, maxHeight, 340.dp)
             RemoteDPadCluster(
                 size = dpadSize,
                 onUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP) },

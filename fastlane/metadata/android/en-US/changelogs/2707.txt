@@ -1,0 +1,1 @@
+- Collapsible top card: tap the now-playing card (or its arrow) to fold it to one slim line and hide the app row; the D-pad grows into the freed space (up to 340dp). Remembered between sessions.
