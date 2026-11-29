@@ -48,7 +48,7 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
         dynamicColorSettingsValue.value =
             settingsPreferences.getBoolean(
                 application.getString(R.string.pref_settings_dynamic_color),
-                true,
+                false,
             )
         preferCustomUiGlobal.value =
             settingsPreferences.getBoolean("pref_prefer_custom_ui_global", true)
@@ -151,7 +151,7 @@ class SettingsActivityViewModel(application: Application) : AndroidViewModel(app
             )
             .putBoolean(
                 context.getString(R.string.pref_settings_dynamic_color),
-                dynamicColorSettingsValue.value ?: true,
+                dynamicColorSettingsValue.value ?: false,
             )
             .putBoolean(
                 "pref_prefer_custom_ui_global",

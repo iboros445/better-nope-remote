@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.monuk7735.nope.remote.androidtv.protocol.AndroidTvClient
@@ -49,6 +50,8 @@ fun VoiceMicButton(
     client: AndroidTvClient,
     bigEndian: Boolean,
     onFeedback: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,19 +96,13 @@ fun VoiceMicButton(
         label = "micPulse",
     )
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
+    val active = listening || starting
+    Pebble(
+        shape = CircleShape,
+        style = if (active) PebbleStyle.Danger else PebbleStyle.Raised,
+        modifier = modifier
+            .size(size)
             .scale(pulse)
-            .clip(CircleShape)
-            .background(
-                if (listening || starting) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f)
-                },
-            )
             .pointerInput(streamer) {
                 detectTapGestures(
                     onPress = {
@@ -147,7 +144,8 @@ fun VoiceMicButton(
             Icon(
                 imageVector = Icons.Outlined.Mic,
                 contentDescription = if (listening) "Listening, release or tap to send" else "Voice search (hold to talk)",
-                tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                tint = if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(size * 0.42f),
             )
         }
     }

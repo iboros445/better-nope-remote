@@ -1,5 +1,30 @@
 package com.monuk7735.nope.remote
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import com.monuk7735.nope.remote.composables.AuroraBackground
+import com.monuk7735.nope.remote.composables.GlassCard
+import com.monuk7735.nope.remote.composables.LiveDot
+import com.monuk7735.nope.remote.composables.OrbTone
+import com.monuk7735.nope.remote.composables.Pebble
+import com.monuk7735.nope.remote.composables.PebbleIconButton
+import com.monuk7735.nope.remote.composables.PebbleStyle
+import com.monuk7735.nope.remote.composables.PrimaryPill
+import com.monuk7735.nope.remote.composables.SectionHeader
+import com.monuk7735.nope.remote.composables.SignalOrb
+import com.monuk7735.nope.remote.composables.StatusChip
+import com.monuk7735.nope.remote.ui.theme.LiveGreen
+import com.monuk7735.nope.remote.ui.theme.Mono
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -125,6 +150,10 @@ class HomeActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The bottom bar draws its own background down to the screen edge.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         viewModel = ViewModelProvider(this)[HomeActivityViewModel::class.java]
 
@@ -227,46 +256,34 @@ class HomeActivity : ComponentActivity() {
             mutableStateOf<SavedTvDeviceDBModel?>(null)
         }
 
+        val onlineTvCount = remember(discoveredTvs) { discoveredTvs.map { it.host }.distinct().size }
+        var isRescanTriggered by remember { mutableStateOf(false) }
+        LaunchedEffect(isDiscovering) {
+            if (!isDiscovering) isRescanTriggered = false
+        }
+        val isSearchingTvs = isDiscovering || isRescanTriggered
+        val unsavedDiscoveredTvs = remember(allWifiRemotes, discoveredTvs) {
+            discoveredTvs.filter { d -> allWifiRemotes.none { s -> s.host == d.host } }
+                .distinctBy { it.host }
+        }
+
+        AuroraBackground(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                AppBar(title = stringResource(id = R.string.app_name)) {
-                    Surface(
-                        onClick = {
-                            showReorderSectionsDialog = true
-                        },
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                    ) {
-                        Box(modifier = Modifier.padding(8.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = "Customize Sections",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                    Surface(
-                        onClick = {
-                            startActivity(Intent(context, SettingsActivity::class.java))
-                        },
-                        shape = CircleShape,
-                        color = Color.Transparent,
-                    ) {
-                        Box(modifier = Modifier.padding(8.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
+                HomeHeader(
+                    onlineCount = onlineTvCount,
+                    isSearching = isDiscovering,
+                    onCustomize = { showReorderSectionsDialog = true },
+                    onSettings = { startActivity(Intent(context, SettingsActivity::class.java)) },
+                )
             },
             bottomBar = {
                 if (viewModel.hasIrBlaster) {
                     NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
                         tonalElevation = 0.dp,
                     ) {
                         NavigationBarItem(
@@ -277,11 +294,7 @@ class HomeActivity : ComponentActivity() {
                             label = {
                                 Text(
                                     "Remotes",
-                                    fontWeight = if (pagerState.currentPage == 0) {
-                                        FontWeight.Bold
-                                    } else {
-                                        FontWeight.Normal
-                                    },
+                                    style = MaterialTheme.typography.labelMedium,
                                 )
                             },
                             icon = {
@@ -293,8 +306,8 @@ class HomeActivity : ComponentActivity() {
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    .copy(alpha = 0.5f),
+                                indicatorColor = MaterialTheme.colorScheme.primary
+                                    .copy(alpha = 0.16f),
                             ),
                         )
                         NavigationBarItem(
@@ -305,11 +318,7 @@ class HomeActivity : ComponentActivity() {
                             label = {
                                 Text(
                                     "Macros",
-                                    fontWeight = if (pagerState.currentPage == 1) {
-                                        FontWeight.Bold
-                                    } else {
-                                        FontWeight.Normal
-                                    },
+                                    style = MaterialTheme.typography.labelMedium,
                                 )
                             },
                             icon = {
@@ -321,8 +330,8 @@ class HomeActivity : ComponentActivity() {
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                    .copy(alpha = 0.5f),
+                                indicatorColor = MaterialTheme.colorScheme.primary
+                                    .copy(alpha = 0.16f),
                             ),
                         )
                     }
@@ -331,7 +340,7 @@ class HomeActivity : ComponentActivity() {
             floatingActionButton = {
                 val fabColor = MaterialTheme.colorScheme.primary
 
-                Surface(
+                Pebble(
                     onClick = {
                         if (pagerState.currentPage == 0) {
                             if (isIrEnabled && viewModel.hasIrBlaster) {
@@ -343,12 +352,12 @@ class HomeActivity : ComponentActivity() {
                             startActivity(Intent(context, AddEditMacroActivity::class.java))
                         }
                     },
-                    shape = RoundedCornerShape(24.dp),
-                    color = fabColor,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    shape = CircleShape,
+                    style = PebbleStyle.Accent,
+                    elevation = 14.dp,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = if (viewModel.hasIrBlaster) 0.dp else 8.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(
@@ -396,7 +405,9 @@ class HomeActivity : ComponentActivity() {
 
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.padding(innerPadding).fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding),
             ) { pageIndex ->
                 when (pageIndex) {
                     0 -> {
@@ -407,11 +418,12 @@ class HomeActivity : ComponentActivity() {
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 8.dp,
-                                bottom = 88.dp,
+                                top = innerPadding.calculateTopPadding() + 8.dp,
+                                bottom = innerPadding.calculateBottomPadding() +
+                                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp,
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (!viewModel.hasIrBlaster && isWifiEnabled) {
                                 item(span = { GridItemSpan(maxLineSpan) }) {
@@ -423,32 +435,68 @@ class HomeActivity : ComponentActivity() {
                             for (sectionItem in enabledSections) {
                                 when (sectionItem.section) {
                                     HomeSection.WIFI -> {
-                                        item(span = {
-                                            GridItemSpan(maxLineSpan)
-                                        }, key = "section_wifi") {
-                                            AndroidTvSection(
-                                                savedTvs = allWifiRemotes,
-                                                discoveredTvs = discoveredTvs,
-                                                isDiscovering = isDiscovering,
-                                                onRescan = { discoveryManager.rescan() },
+                                        fun openTv(host: String, name: String) {
+                                            openingTvHost = host
+                                            viewModel.saveWifiRemote(name, host)
+                                            startActivity(
+                                                Intent(
+                                                    context,
+                                                    AndroidTvRemoteActivity::class.java,
+                                                ).apply {
+                                                    putExtra("host", host)
+                                                    putExtra("name", name)
+                                                },
+                                            )
+                                        }
+                                        item(span = { GridItemSpan(maxLineSpan) }, key = "header_wifi") {
+                                            AndroidTvSectionHeader(
+                                                isSearching = isSearchingTvs,
+                                                onRescan = {
+                                                    isRescanTriggered = true
+                                                    discoveryManager.rescan()
+                                                },
                                                 onAddManual = { showManualIpDialog = true },
-                                                openingTvHost = openingTvHost,
-                                                onTvClick = { host, name ->
-                                                    openingTvHost = host
-                                                    viewModel.saveWifiRemote(name, host)
-                                                    startActivity(
-                                                        Intent(
-                                                            context,
-                                                            AndroidTvRemoteActivity::class.java,
-                                                        ).apply {
-                                                            putExtra("host", host)
-                                                            putExtra("name", name)
-                                                        },
-                                                    )
-                                                },
-                                                onDeleteSavedTv = { tv ->
-                                                    selectedWifiRemoteForDeletion = tv
-                                                },
+                                            )
+                                        }
+                                        if (allWifiRemotes.isEmpty() && unsavedDiscoveredTvs.isEmpty()) {
+                                            item(span = { GridItemSpan(maxLineSpan) }, key = "empty_wifi") {
+                                                AndroidTvEmptyCard(
+                                                    isSearching = isSearchingTvs,
+                                                    onAddManual = { showManualIpDialog = true },
+                                                )
+                                            }
+                                        }
+                                        items(
+                                            allWifiRemotes.size,
+                                            key = { "tv_saved_${allWifiRemotes[it].host}" },
+                                            span = { GridItemSpan(maxLineSpan) },
+                                        ) { i ->
+                                            val tv = allWifiRemotes[i]
+                                            TvCard(
+                                                name = tv.name,
+                                                host = tv.host,
+                                                isSaved = true,
+                                                isOnline = discoveredTvs.any { it.host == tv.host },
+                                                isOpening = tv.host == openingTvHost,
+                                                onClick = { openTv(tv.host, tv.name) },
+                                                onLongClick = { selectedWifiRemoteForDeletion = tv },
+                                                modifier = Modifier.animateItem(),
+                                            )
+                                        }
+                                        items(
+                                            unsavedDiscoveredTvs.size,
+                                            key = { "tv_found_${unsavedDiscoveredTvs[it].host}" },
+                                            span = { GridItemSpan(maxLineSpan) },
+                                        ) { i ->
+                                            val tv = unsavedDiscoveredTvs[i]
+                                            TvCard(
+                                                name = tv.name,
+                                                host = tv.host,
+                                                isSaved = false,
+                                                isOnline = true,
+                                                isOpening = tv.host == openingTvHost,
+                                                onClick = { openTv(tv.host, tv.name) },
+                                                modifier = Modifier.animateItem(),
                                             )
                                         }
                                     }
@@ -458,29 +506,7 @@ class HomeActivity : ComponentActivity() {
                                             item(span = {
                                                 GridItemSpan(maxLineSpan)
                                             }, key = "header_ir") {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(top = 8.dp, bottom = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Icon(
-                                                        painter = painterResource(
-                                                            id = R.drawable.ic_ir_remote,
-                                                        ),
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                    Spacer(modifier = Modifier.width(8.dp))
-                                                    Text(
-                                                        text = "IR Remotes",
-                                                        style =
-                                                        MaterialTheme.typography
-                                                            .titleMedium,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                }
+                                                SectionHeader(title = "IR remotes")
                                             }
 
                                             items(
@@ -515,7 +541,7 @@ class HomeActivity : ComponentActivity() {
                                                     onLongClick = {
                                                         selectedRemoteForDeletion = remote
                                                     },
-                                                    modifier = Modifier.height(140.dp),
+                                                    modifier = Modifier.height(148.dp),
                                                 )
                                             }
                                         } else if (viewModel.hasIrBlaster) {
@@ -542,7 +568,10 @@ class HomeActivity : ComponentActivity() {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 state = macrosListState,
-                                contentPadding = PaddingValues(top = 16.dp, bottom = 88.dp),
+                                contentPadding = PaddingValues(
+                                    top = innerPadding.calculateTopPadding() + 8.dp,
+                                    bottom = innerPadding.calculateBottomPadding() + 96.dp,
+                                ),
                             ) {
                                 items(allMacros.size) { i ->
                                     MacroSequenceCard(
@@ -711,46 +740,118 @@ class HomeActivity : ComponentActivity() {
                 )
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    onlineCount: Int,
+    isSearching: Boolean,
+    onCustomize: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..17 -> "Good afternoon"
+        in 18..22 -> "Good evening"
+        else -> "Late night viewing"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Your remotes",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    onlineCount > 0 -> {
+                        LiveDot(size = 6.dp)
+                        Text(
+                            text = if (onlineCount == 1) "1 TV online" else "$onlineCount TVs online",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LiveGreen,
+                        )
+                    }
+                    isSearching -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .size(10.dp),
+                            strokeWidth = 1.5.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Searching your network…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    else -> Text(
+                        text = "No TVs online right now",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        PebbleIconButton(
+            icon = Icons.Outlined.Tune,
+            contentDescription = "Customize Sections",
+            onClick = onCustomize,
+        )
+        Spacer(Modifier.width(8.dp))
+        PebbleIconButton(
+            icon = Icons.Outlined.Settings,
+            contentDescription = "Settings",
+            onClick = onSettings,
+        )
     }
 }
 
 @Composable
 private fun WifiRemoteModeBanner(modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        shape = RoundedCornerShape(24.dp),
-    ) {
+    GlassCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(40.dp),
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Wifi,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Wifi,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
             Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
-                    text = "Wi-Fi Remote Mode",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = "Wi-Fi remote mode",
+                    style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = "No IR blaster detected. Controlling Android TV over Wi-Fi.",
+                    text = "No IR blaster on this phone, so it controls Android TVs over Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -761,13 +862,7 @@ private fun WifiRemoteModeBanner(modifier: Modifier = Modifier) {
 
 @Composable
 private fun EmptyIrRemotesCard(modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        ),
-        shape = RoundedCornerShape(12.dp),
-    ) {
+    GlassCard(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -775,11 +870,11 @@ private fun EmptyIrRemotesCard(modifier: Modifier = Modifier) {
             Icon(
                 imageVector = Icons.Outlined.SettingsInputAntenna,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "No IR remotes added yet. Tap '+' to add one.",
+                text = "No IR remotes yet. Tap Add remote to set one up for your TV, AC or box.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -787,182 +882,76 @@ private fun EmptyIrRemotesCard(modifier: Modifier = Modifier) {
     }
 }
 
+/** Header for the Android TV section, with Add-by-IP and a rescan that spins while searching. */
 @Composable
-private fun AndroidTvSection(
-    savedTvs: List<SavedTvDeviceDBModel>,
-    discoveredTvs: List<DiscoveredTvDevice>,
-    isDiscovering: Boolean,
+private fun AndroidTvSectionHeader(
+    isSearching: Boolean,
     onRescan: () -> Unit,
     onAddManual: () -> Unit,
-    openingTvHost: String? = null,
-    onTvClick: (host: String, name: String) -> Unit,
-    onDeleteSavedTv: (SavedTvDeviceDBModel) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    var isRescanTriggered by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isDiscovering) {
-        if (!isDiscovering) {
-            isRescanTriggered = false
+    val spin = rememberInfiniteTransition(label = "rescan")
+    val angle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing)),
+        label = "rescanAngle",
+    )
+    SectionHeader(title = "Android TV") {
+        PebbleIconButton(
+            icon = Icons.Outlined.Add,
+            contentDescription = "Add TV by IP",
+            onClick = onAddManual,
+            size = 36.dp,
+            iconSize = 18.dp,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.rotate(if (isSearching) angle else 0f)) {
+            PebbleIconButton(
+                icon = Icons.Outlined.Refresh,
+                contentDescription = "Rescan",
+                onClick = onRescan,
+                enabled = !isSearching,
+                size = 36.dp,
+                iconSize = 18.dp,
+            )
         }
     }
+}
 
-    val isSearching = isDiscovering || isRescanTriggered
-    val unSavedDiscoveredTvs = remember(savedTvs, discoveredTvs) {
-        discoveredTvs.filter { d -> savedTvs.none { s -> s.host == d.host } }
-    }
-    val hasTvs = savedTvs.isNotEmpty() || unSavedDiscoveredTvs.isNotEmpty()
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
+/** No TVs yet: a radar-like orb while searching, otherwise guidance and a clear next step. */
+@Composable
+private fun AndroidTvEmptyCard(isSearching: Boolean, onAddManual: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Tv,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Android TVs",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (isSearching) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onAddManual,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = "Add TV by IP",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        isRescanTriggered = true
-                        onRescan()
-                    },
-                    enabled = !isSearching,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Rescan",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        if (hasTvs) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 8.dp),
-            ) {
-                items(savedTvs.size) { i ->
-                    val tv = savedTvs[i]
-                    val isOnline = discoveredTvs.any { it.host == tv.host }
-                    TvCard(
-                        name = tv.name,
-                        host = tv.host,
-                        isSaved = true,
-                        isOnline = isOnline,
-                        isOpening = tv.host == openingTvHost,
-                        onClick = { onTvClick(tv.host, tv.name) },
-                        onLongClick = { onDeleteSavedTv(tv) },
-                    )
-                }
-                items(unSavedDiscoveredTvs.size) { i ->
-                    val tv = unSavedDiscoveredTvs[i]
-                    TvCard(
-                        name = tv.name,
-                        host = tv.host,
-                        isSaved = false,
-                        isOnline = true,
-                        isOpening = tv.host == openingTvHost,
-                        onClick = { onTvClick(tv.host, tv.name) },
-                    )
-                }
-            }
-        } else {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (isSearching) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Searching for Android TVs...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "No Android TVs Found",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Make sure your TV is powered on and connected to " +
-                                "the same Wi-Fi network, or connect manually by IP.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = onAddManual,
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Connect TV by IP")
-                        }
-                    }
-                }
-            }
+            SignalOrb(
+                icon = Icons.Outlined.Tv,
+                tone = if (isSearching) OrbTone.Searching else OrbTone.Idle,
+                size = 56.dp,
+            )
+            Text(
+                text = if (isSearching) "Looking for TVs…" else "No TVs found yet",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Turn the TV on and connect it to the same Wi-Fi as this phone. " +
+                    "On another network or VLAN? Add it by IP.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            PrimaryPill(
+                text = "Connect by IP",
+                icon = Icons.Outlined.Add,
+                style = PebbleStyle.Ghost,
+                onClick = onAddManual,
+            )
         }
     }
 }
@@ -979,106 +968,70 @@ private fun TvCard(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    Card(
+    val shape = RoundedCornerShape(28.dp)
+    GlassCard(
         modifier = modifier
-            .width(200.dp)
-            .height(130.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .fillMaxWidth()
+            .clip(shape)
             .combinedClickable(
                 enabled = !isOpening,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = shape,
+        tint = if (isOnline) MaterialTheme.colorScheme.primary else null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Pebble(
+                modifier = Modifier.size(56.dp),
+                shape = RoundedCornerShape(18.dp),
+                style = if (isOnline) PebbleStyle.Accent else PebbleStyle.Raised,
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tv,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                if (isOpening) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSaved) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        },
-                    ) {
-                        Text(
-                            text = if (isSaved) "Saved" else "Wi-Fi",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isSaved) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Tv,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
             }
-
-            Column {
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isSaved && isOnline) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(
-                                    color = Color(0xFF4CAF50),
-                                    shape = CircleShape,
-                                ),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = host,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (isSaved) host else "New TV · Tap to pair",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = if (isSaved) Mono else null,
+                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            when {
+                isOpening -> CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                )
+                isOnline -> StatusChip(
+                    text = if (isSaved) "Online" else "New",
+                    color = LiveGreen,
+                    leading = if (isSaved) {
+                        { LiveDot(size = 5.dp) }
+                    } else {
+                        null
+                    },
+                )
+                else -> StatusChip(
+                    text = "Offline",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

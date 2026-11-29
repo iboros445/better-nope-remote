@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -64,8 +65,8 @@ fun AppLauncherRow(
     var editing by remember { mutableStateOf(false) }
 
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
         items(apps, key = { it.packageName + it.link }) { app ->
@@ -78,11 +79,12 @@ fun AppLauncherRow(
                         onLongClick = { editing = true },
                     ),
             ) {
-                TvAppMonogram(app, size = 48)
-                Spacer(Modifier.height(4.dp))
+                TvAppMonogram(app, size = 52)
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = app.label,
                     style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -96,22 +98,23 @@ fun AppLauncherRow(
                     .width(64.dp)
                     .combinedClickable(onClick = { editing = true }),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.size(48.dp),
+                Pebble(
+                    shape = RoundedCornerShape(16.dp),
+                    style = PebbleStyle.Ghost,
+                    onClick = { editing = true },
+                    modifier = Modifier.size(52.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (apps.isEmpty()) Icons.Outlined.Add else Icons.Outlined.Edit,
-                            contentDescription = "Edit apps",
-                        )
-                    }
+                    Icon(
+                        imageVector = if (apps.isEmpty()) Icons.Outlined.Add else Icons.Outlined.Edit,
+                        contentDescription = "Edit apps",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (apps.isEmpty()) "Add apps" else "Edit",
                     style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

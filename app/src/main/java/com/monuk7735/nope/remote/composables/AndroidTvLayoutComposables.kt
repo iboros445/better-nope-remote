@@ -1,37 +1,30 @@
 package com.monuk7735.nope.remote.composables
 
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.offset
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.VerticalDivider
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -43,9 +36,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.monuk7735.nope.remote.androidtv.proto.remote.Remotemessage
+import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import com.monuk7735.nope.remote.models.database.AndroidTvButtonDBModel
 import com.monuk7735.nope.remote.models.database.SavedTvDeviceDBModel
 
@@ -484,25 +480,23 @@ fun AndroidTvDefaultRemote(
     onOpenKeyboard: () -> Unit,
     modifier: Modifier = Modifier,
     onSendKeyHold: ((Remotemessage.RemoteKeyCode, Boolean) -> Unit)? = null,
+    micKey: (@Composable () -> Unit)? = null,
 ) {
-    val offScreenNonDigits = tvDevice.getAllOffScreenNonDigits()
-    val digits = tvDevice.getAllDigits()
-
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        // 1. Navigation: D-pad sized to the free space (Power lives in the now-playing card).
+        // 1. Navigation: the D-pad takes whatever room is left (Power lives in the now-playing card).
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            val dpadSize = minOf(maxWidth * 0.88f, maxHeight, 340.dp)
+            val dpadSize = minOf(maxWidth * 0.9f, maxHeight, 360.dp)
             RemoteDPadCluster(
                 size = dpadSize,
                 onUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_UP) },
@@ -516,66 +510,88 @@ fun AndroidTvDefaultRemote(
             )
         }
 
-        // 2. System Section: Joined System Row (Back | Home | Menu)
-        RemoteSystemButtonsRow(
-            onBack = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK) },
-            onHome = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
-            onMenu = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
-            modifier = Modifier.fillMaxWidth(0.92f),
-            onBackHold = onSendKeyHold?.let { hold ->
-                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_BACK, pressed) }
-            },
-            onHomeHold = onSendKeyHold?.let { hold ->
-                { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed) }
-            },
+        AndroidTvRemoteKeys(
+            tvDevice = tvDevice,
+            onSendKey = onSendKey,
+            onOpenKeyboard = onOpenKeyboard,
+            onSendKeyHold = onSendKeyHold,
+            micKey = micKey,
         )
+    }
+}
 
-        // 3. Media transport
-        RemoteMediaRow(
-            onPrevious = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PREVIOUS) },
-            onPlayPause = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) },
-            onNext = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_NEXT) },
-            modifier = Modifier.fillMaxWidth(0.7f),
-        )
+/**
+ * Everything below the D-pad / touchpad, ordered for the thumb:
+ * Back · Home · 🎤 · Menu, then media, then numbers · volume rocker · more at the very bottom.
+ */
+@Composable
+fun AndroidTvRemoteKeys(
+    tvDevice: SavedTvDeviceDBModel,
+    onSendKey: (Remotemessage.RemoteKeyCode) -> Unit,
+    onOpenKeyboard: () -> Unit,
+    onSendKeyHold: ((Remotemessage.RemoteKeyCode, Boolean) -> Unit)? = null,
+    micKey: (@Composable () -> Unit)? = null,
+) {
+    val offScreenNonDigits = tvDevice.getAllOffScreenNonDigits()
+    val digits = tvDevice.getAllDigits()
 
-        // 4. Bottom Controls: Numbers on left, Joined Volume in center, Extras on right
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (digits.isNotEmpty()) {
-                AndroidTvButtonDigits(
-                    digitButtons = digits,
-                    size = 64.dp,
-                    onClick = { button ->
-                        button.getRemoteKeyCode()?.let { onSendKey(it) }
-                    },
-                )
-            } else {
-                Spacer(modifier = Modifier.size(64.dp))
-            }
+    RemoteSystemButtonsRow(
+        onBack = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK) },
+        onHome = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
+        onMenu = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
+        modifier = Modifier.fillMaxWidth(),
+        onBackHold = onSendKeyHold?.let { hold ->
+            { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_BACK, pressed) }
+        },
+        onHomeHold = onSendKeyHold?.let { hold ->
+            { pressed -> hold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed) }
+        },
+        middle = micKey,
+    )
 
-            RemoteVolumePill(
-                onVolumeUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP) },
-                onVolumeDown = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN) },
+    RemoteMediaRow(
+        onPrevious = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PREVIOUS) },
+        onPlayPause = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) },
+        onNext = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_NEXT) },
+        modifier = Modifier.fillMaxWidth(0.78f),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (digits.isNotEmpty()) {
+            AndroidTvButtonDigits(
+                digitButtons = digits,
+                size = 64.dp,
+                onClick = { button ->
+                    button.getRemoteKeyCode()?.let { onSendKey(it) }
+                },
             )
+        } else {
+            Spacer(modifier = Modifier.size(64.dp))
+        }
 
-            if (offScreenNonDigits.isNotEmpty()) {
-                AndroidTvButtonExtra(
-                    extraButtons = offScreenNonDigits,
-                    size = 64.dp,
-                    onClick = { button ->
-                        if (button.isKeyboardAction()) {
-                            onOpenKeyboard()
-                        } else {
-                            button.getRemoteKeyCode()?.let { onSendKey(it) }
-                        }
-                    },
-                )
-            } else {
-                Spacer(modifier = Modifier.size(64.dp))
-            }
+        RemoteVolumePill(
+            onVolumeUp = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP) },
+            onVolumeDown = { onSendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN) },
+        )
+
+        if (offScreenNonDigits.isNotEmpty()) {
+            AndroidTvButtonExtra(
+                extraButtons = offScreenNonDigits,
+                size = 64.dp,
+                onClick = { button ->
+                    if (button.isKeyboardAction()) {
+                        onOpenKeyboard()
+                    } else {
+                        button.getRemoteKeyCode()?.let { onSendKey(it) }
+                    }
+                },
+            )
+        } else {
+            Spacer(modifier = Modifier.size(64.dp))
         }
     }
 }
@@ -587,6 +603,7 @@ fun AndroidTvUniversalRemote(
     onSendKey: (Remotemessage.RemoteKeyCode) -> Unit,
     onOpenKeyboard: () -> Unit,
     onSendKeyHold: ((Remotemessage.RemoteKeyCode, Boolean) -> Unit)? = null,
+    micKey: (@Composable () -> Unit)? = null,
 ) {
     if (tvDevice.onScreenButtons == null) {
         AndroidTvDefaultRemote(
@@ -594,6 +611,7 @@ fun AndroidTvUniversalRemote(
             onSendKey = onSendKey,
             onOpenKeyboard = onOpenKeyboard,
             onSendKeyHold = onSendKeyHold,
+            micKey = micKey,
         )
     } else {
         Box(
@@ -626,7 +644,13 @@ fun AndroidTvUniversalRemote(
             // that the short rows below the now-playing card squeezed down. buttonSize stays the
             // nominal size for mapping legacy pixel offsets to cells.
             val smallestCell = listOf(gridSizeXPx, gridSizeYPx).filter { it > 0f }.minOrNull()
-            val fittedPx = if (smallestCell != null) minOf(maxButtonPx, smallestCell * 0.9f) else buttonSize
+            val fittedPx = if (smallestCell !=
+                null
+            ) {
+                minOf(maxButtonPx, smallestCell * 0.9f)
+            } else {
+                buttonSize
+            }
             val fittedDp = with(LocalDensity.current) { fittedPx.toDp() }
             val insetX = if (gridSizeXPx > 0) (gridSizeXPx - fittedPx) / 2 else 0f
             val insetY = if (gridSizeYPx > 0) (gridSizeYPx - fittedPx) / 2 else 0f
@@ -651,7 +675,9 @@ fun AndroidTvUniversalRemote(
             fun holdFor(button: AndroidTvButtonDBModel): ((Boolean) -> Unit)? =
                 button.getRemoteKeyCode()
                     ?.takeIf { !button.isKeyboardAction() }
-                    ?.let { key -> onSendKeyHold?.let { hold -> { pressed: Boolean -> hold(key, pressed) } } }
+                    ?.let { key ->
+                        onSendKeyHold?.let { hold -> { pressed: Boolean -> hold(key, pressed) } }
+                    }
 
             fun press(button: AndroidTvButtonDBModel) {
                 if (button.isKeyboardAction()) {
@@ -697,8 +723,12 @@ fun AndroidTvUniversalRemote(
                                 holdFor = { holdFor(it) },
                                 modifier = Modifier
                                     .offset(
-                                        x = with(density) { (gridSizeXPx * group.col + insetX).toDp() },
-                                        y = with(density) { (gridSizeYPx * group.row + insetY).toDp() },
+                                        x = with(density) {
+                                            (gridSizeXPx * group.col + insetX).toDp()
+                                        },
+                                        y = with(density) {
+                                            (gridSizeYPx * group.row + insetY).toDp()
+                                        },
                                     )
                                     .size(
                                         width = with(density) { wPx.toDp() },
@@ -803,20 +833,16 @@ private fun RemoteKeyPill(
     BoxWithConstraints(modifier = modifier.padding(4.dp)) {
         val thickness = if (vertical) maxWidth else maxHeight
         val iconSize = minOf(thickness * 0.42f, 28.dp)
-        val dividerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-        Surface(
+        val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+        Pebble(
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(thickness / 2),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, dividerColor),
         ) {
             val segment: @Composable (AndroidTvButtonDBModel, Modifier) -> Unit = { button, mod ->
                 val tint = if (button.keyCodeName.contains("POWER")) {
                     MaterialTheme.colorScheme.error
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.onSurface
                 }
                 Box(
                     modifier = mod.tapOrHold(onTap = { onPress(button) }, onHold = holdFor(button)),

@@ -1,15 +1,13 @@
 package com.monuk7735.nope.remote.composables
 
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import android.view.MotionEvent
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,8 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -44,17 +42,20 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Numbers
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,9 +67,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.monuk7735.nope.remote.composables.utils.tapOrHold
 import com.monuk7735.nope.remote.models.database.AndroidTvButtonDBModel
 import com.monuk7735.nope.remote.models.database.RemoteButtonDBModel
 
@@ -120,7 +125,7 @@ fun RemoteButtonSingleEditable(
     val borderColor = if (isInvalid) {
         MaterialTheme.colorScheme.error
     } else {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.3f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     }
 
     val borderWidth = if (isInvalid) 2.dp else 1.dp
@@ -138,12 +143,12 @@ fun RemoteButtonSingleEditable(
             .padding(4.dp)
             .background(
                 color = containerBgColor,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
             )
             .border(
                 width = borderWidth,
                 color = borderColor,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -155,8 +160,8 @@ fun RemoteButtonSingleEditable(
                         colors =
                         listOf(
                             MaterialTheme.colorScheme
-                                .error.copy(
-                                    alpha = 0.05f,
+                                .primary.copy(
+                                    alpha = 0.10f,
                                 ),
                             Color.Transparent,
                         ),
@@ -216,14 +221,14 @@ fun RemoteButtonSingleEditable(
                         imageVector = icon,
                         contentDescription = name,
                         modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                 } else {
                     Text(
                         text = textIcon ?: formatButtonLabel(name),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         modifier = Modifier.padding(4.dp),
@@ -285,76 +290,72 @@ fun RemoteButtonSingle(
     onHold: ((pressed: Boolean) -> Unit)? = null,
     size: Dp = 72.dp,
 ) {
-    val effectiveContainer = containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val effectiveContent = contentColor ?: MaterialTheme.colorScheme.primary
-
-    val shape = RoundedCornerShape(20.dp)
-    val baseModifier =
-        Modifier.offset(
-            x = with(LocalDensity.current) { offsetX.toDp() },
-            y = with(LocalDensity.current) { offsetY.toDp() },
-        )
+    val isDanger = contentColor != null && contentColor == MaterialTheme.colorScheme.error
+    Pebble(
+        modifier = Modifier
+            .offset(
+                x = with(LocalDensity.current) { offsetX.toDp() },
+                y = with(LocalDensity.current) { offsetY.toDp() },
+            )
             .size(size)
-            .padding(4.dp)
-    val content: @Composable () -> Unit = {
-        Box(
-            modifier =
-            Modifier.fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors =
-                        listOf(
-                            effectiveContent.copy(
-                                alpha = 0.05f,
-                            ),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (icon != null && !forceTextOnly) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = name,
-                    modifier = Modifier.size(size * 0.39f),
-                    tint = effectiveContent,
-                )
-            } else {
-                Text(
-                    text = textIcon ?: formatButtonLabel(name),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = effectiveContent,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    modifier = Modifier.padding(4.dp),
-                )
-            }
+            .padding(5.dp),
+        shape = RoundedCornerShape(size * 0.34f),
+        style = if (isDanger) PebbleStyle.Danger else PebbleStyle.Raised,
+        onClick = onClick,
+        onHold = onHold,
+    ) {
+        val tint = if (isDanger) {
+            LocalContentColor.current
+        } else {
+            contentColor
+                ?: LocalContentColor.current
+        }
+        if (icon != null && !forceTextOnly) {
+            Icon(
+                imageVector = icon,
+                contentDescription = name,
+                modifier = Modifier.size(size * 0.36f),
+                tint = tint,
+            )
+        } else {
+            val label = textIcon ?: formatButtonLabel(name)
+            Text(
+                text = label,
+                style = if (label.length <=
+                    3
+                ) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    MaterialTheme.typography.labelLarge
+                },
+                color = tint,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.padding(4.dp),
+            )
         }
     }
+}
 
-    if (onHold == null) {
-        Surface(
-            modifier = baseModifier,
-            shape = shape,
-            color = effectiveContainer,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, effectiveContent.copy(alpha = 0.15f)),
-            onClick = onClick,
-            content = content,
-        )
-    } else {
-        // Android TV buttons: tap sends a short press, holding sends a real long-press.
-        Surface(
-            modifier = baseModifier.clip(shape).tapOrHold(onTap = onClick, onHold = onHold),
-            shape = shape,
-            color = effectiveContainer,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, effectiveContent.copy(alpha = 0.15f)),
-            content = content,
+/** Key that opens a sheet (numbers, extra buttons): accent-tinted icon so it reads as "more". */
+@Composable
+private fun SheetTriggerKey(
+    icon: ImageVector,
+    contentDescription: String,
+    size: Dp,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Pebble(
+        modifier = modifier.size(size).padding(5.dp),
+        shape = RoundedCornerShape(size * 0.34f),
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(size * 0.36f),
         )
     }
 }
@@ -380,36 +381,13 @@ fun RemoteButtonExtra(
             modifier
         }
 
-        Surface(
-            modifier = baseMod.size(size).padding(4.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+        SheetTriggerKey(
+            icon = Icons.Outlined.MoreVert,
+            contentDescription = "Extras",
+            size = size,
+            modifier = baseMod,
             onClick = { dialogVisible = true },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "Extras",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        )
     }
 
     if (dialogVisible) {
@@ -418,7 +396,7 @@ fun RemoteButtonExtra(
             onDismissRequest = { dialogVisible = false },
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier =
@@ -542,36 +520,13 @@ fun RemoteButtonDigits(
             modifier
         }
 
-        Surface(
-            modifier = baseMod.size(size).padding(4.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+        SheetTriggerKey(
+            icon = Icons.Outlined.Numbers,
+            contentDescription = "Digits",
+            size = size,
+            modifier = baseMod,
             onClick = { dialogVisible = true },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Numbers,
-                    contentDescription = "Digits",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        )
     }
 
     if (dialogVisible) {
@@ -580,7 +535,7 @@ fun RemoteButtonDigits(
             onDismissRequest = { dialogVisible = false },
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
@@ -654,36 +609,13 @@ fun AndroidTvButtonExtra(
             modifier
         }
 
-        Surface(
-            modifier = baseMod.size(size).padding(4.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+        SheetTriggerKey(
+            icon = Icons.Outlined.MoreVert,
+            contentDescription = "Extras",
+            size = size,
+            modifier = baseMod,
             onClick = { dialogVisible = true },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "Extras",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        )
     }
 
     if (dialogVisible) {
@@ -692,7 +624,7 @@ fun AndroidTvButtonExtra(
             onDismissRequest = { dialogVisible = false },
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier =
@@ -754,36 +686,13 @@ fun AndroidTvButtonDigits(
             modifier
         }
 
-        Surface(
-            modifier = baseMod.size(size).padding(4.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+        SheetTriggerKey(
+            icon = Icons.Outlined.Numbers,
+            contentDescription = "Digits",
+            size = size,
+            modifier = baseMod,
             onClick = { dialogVisible = true },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.05f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Numbers,
-                    contentDescription = "Digits",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-        }
+        )
     }
 
     if (dialogVisible) {
@@ -792,7 +701,7 @@ fun AndroidTvButtonDigits(
             onDismissRequest = { dialogVisible = false },
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
@@ -844,68 +753,51 @@ fun AndroidTvButtonDigits(
     }
 }
 
+/**
+ * Volume rocker: one wide pebble, "−" on the left and "+" on the right with the speaker in the
+ * middle. Horizontal so it sits in the thumb zone next to the other bottom keys.
+ */
 @Composable
 fun RemoteVolumePill(
     onVolumeUp: () -> Unit,
     onVolumeDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    PebbleBar(
         modifier = modifier
-            .width(68.dp)
-            .height(136.dp)
+            .width(176.dp)
+            .height(64.dp)
             .padding(4.dp),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Volume Up (Top Half)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(onClick = onVolumeUp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                    contentDescription = "Volume Up",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth(0.6f),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+        PebbleSegment(onClick = onVolumeDown) {
+            Icon(
+                imageVector = Icons.Outlined.Remove,
+                contentDescription = "Volume Down",
+                modifier = Modifier.size(24.dp),
             )
-
-            // Volume Down (Bottom Half)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(onClick = onVolumeDown),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.VolumeDown,
-                    contentDescription = "Volume Down",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        PebbleSegment(onClick = onVolumeUp) {
+            Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = "Volume Up",
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 }
 
+private enum class DPadPart { UP, DOWN, LEFT, RIGHT }
+
+/**
+ * Round D-pad: a raised ring with a glowing accent OK in the middle. The pressed direction
+ * lights up as an arc on the ring, so you can feel where your thumb is without looking.
+ */
 @Composable
 fun RemoteDPadCluster(
     onUp: () -> Unit,
@@ -921,125 +813,170 @@ fun RemoteDPadCluster(
     onLeftHold: ((pressed: Boolean) -> Unit)? = null,
     onRightHold: ((pressed: Boolean) -> Unit)? = null,
 ) {
-    Surface(
+    val sources = remember { DPadPart.entries.associateWith { MutableInteractionSource() } }
+    val upPressed by sources.getValue(DPadPart.UP).collectIsPressedAsState()
+    val downPressed by sources.getValue(DPadPart.DOWN).collectIsPressedAsState()
+    val leftPressed by sources.getValue(DPadPart.LEFT).collectIsPressedAsState()
+    val rightPressed by sources.getValue(DPadPart.RIGHT).collectIsPressedAsState()
+    val pressedPart = when {
+        upPressed -> DPadPart.UP
+        downPressed -> DPadPart.DOWN
+        leftPressed -> DPadPart.LEFT
+        rightPressed -> DPadPart.RIGHT
+        else -> null
+    }
+    val glow by animateFloatAsState(if (pressedPart != null) 1f else 0f, label = "dpadGlow")
+    var lastPart by remember { mutableStateOf(DPadPart.UP) }
+    if (pressedPart != null) lastPart = pressedPart
+    val accent = MaterialTheme.colorScheme.primary
+    val groove = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val chevron = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+
+    Pebble(
         modifier = modifier
             .size(size)
-            .padding(4.dp),
+            .padding(6.dp),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+        elevation = 14.dp,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.04f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
+                .drawBehind {
+                    val ringWidth = this.size.minDimension * 0.30f
+                    val inset = ringWidth / 2
+                    // Groove between the ring and OK.
+                    drawCircle(
+                        color = groove,
+                        radius = this.size.minDimension * 0.5f - ringWidth,
+                    )
+                    if (glow > 0f) {
+                        val start = when (lastPart) {
+                            DPadPart.RIGHT -> -45f
+                            DPadPart.DOWN -> 45f
+                            DPadPart.LEFT -> 135f
+                            DPadPart.UP -> 225f
+                        }
+                        drawArc(
+                            brush = Brush.radialGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.35f * glow),
+                                    accent.copy(
+                                        alpha =
+                                        0.05f * glow,
+                                    ),
+                                ),
+                                center = center,
+                                radius = this.size.minDimension / 2,
+                            ),
+                            startAngle = start,
+                            sweepAngle = 90f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = androidx.compose.ui.geometry.Size(
+                                this.size.width - ringWidth,
+                                this.size.height - ringWidth,
+                            ),
+                            style = Stroke(width = ringWidth),
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            // Up
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(size * 0.35f)
-                    .clip(RoundedCornerShape(topStart = size / 2, topEnd = size / 2))
-                    .tapOrHold(onTap = onUp, onHold = onUpHold),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "Up",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
+            val part = size * 0.34f
 
-            // Down
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(size * 0.35f)
-                    .clip(RoundedCornerShape(bottomStart = size / 2, bottomEnd = size / 2))
-                    .tapOrHold(onTap = onDown, onHold = onDownHold),
-                contentAlignment = Alignment.Center,
+            @Composable
+            fun Arrow(
+                which: DPadPart,
+                align: Alignment,
+                icon: ImageVector,
+                label: String,
+                onTap: () -> Unit,
+                onHold: ((Boolean) -> Unit)?,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = "Down",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-
-            // Left
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(size * 0.35f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(topStart = size / 2, bottomStart = size / 2))
-                    .tapOrHold(onTap = onLeft, onHold = onLeftHold),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                    contentDescription = "Left",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-
-            // Right
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(size * 0.35f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(topEnd = size / 2, bottomEnd = size / 2))
-                    .tapOrHold(onTap = onRight, onHold = onRightHold),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = "Right",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-
-            // Center OK Button
-            Surface(
-                modifier = Modifier
-                    .size(size * 0.38f)
-                    .clip(CircleShape)
-                    .tapOrHold(onTap = onCenter, onHold = onCenterHold),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                tonalElevation = 4.dp,
-                shadowElevation = 2.dp,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "OK",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                val vertical = which == DPadPart.UP || which == DPadPart.DOWN
+                Box(
+                    modifier = Modifier
+                        .align(align)
+                        .then(
+                            if (vertical) {
+                                Modifier.fillMaxWidth(0.42f).height(part)
+                            } else {
+                                Modifier.fillMaxHeight(0.42f).width(part)
+                            },
+                        )
+                        .clip(RoundedCornerShape(part / 2))
+                        .tapOrHold(
+                            onTap = onTap,
+                            onHold = onHold,
+                            interactionSource = sources.getValue(which),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (pressedPart == which) accent else chevron,
+                        modifier = Modifier.size(30.dp),
                     )
                 }
+            }
+            Arrow(
+                DPadPart.UP,
+                Alignment.TopCenter,
+                Icons.Outlined.KeyboardArrowUp,
+                "Up",
+                onUp,
+                onUpHold,
+            )
+            Arrow(
+                DPadPart.DOWN,
+                Alignment.BottomCenter,
+                Icons.Outlined.KeyboardArrowDown,
+                "Down",
+                onDown,
+                onDownHold,
+            )
+            Arrow(
+                DPadPart.LEFT,
+                Alignment.CenterStart,
+                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                "Left",
+                onLeft,
+                onLeftHold,
+            )
+            Arrow(
+                DPadPart.RIGHT,
+                Alignment.CenterEnd,
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                "Right",
+                onRight,
+                onRightHold,
+            )
+
+            // OK: the accent orb (the one strong colour on the remote).
+            Pebble(
+                modifier = Modifier.size(size * 0.36f),
+                shape = CircleShape,
+                style = PebbleStyle.Accent,
+                elevation = 16.dp,
+                onClick = onCenter,
+                onHold = onCenterHold,
+            ) {
+                Text(
+                    text = "OK",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
 }
 
+/**
+ * Back · Home · Menu as round keys, evenly spaced under the D-pad. [middle] (e.g. the voice
+ * mic) goes between Home and Menu, right under the thumb.
+ */
 @Composable
 fun RemoteSystemButtonsRow(
     onBack: () -> Unit,
@@ -1048,81 +985,28 @@ fun RemoteSystemButtonsRow(
     modifier: Modifier = Modifier,
     onBackHold: ((pressed: Boolean) -> Unit)? = null,
     onHomeHold: ((pressed: Boolean) -> Unit)? = null,
+    middle: (@Composable () -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier
-            .height(60.dp)
-            .padding(horizontal = 4.dp),
-        shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
+    @Composable
+    fun Key(icon: ImageVector, label: String, onTap: () -> Unit, onHold: ((Boolean) -> Unit)?) {
+        Pebble(
+            modifier = Modifier.size(60.dp),
+            shape = CircleShape,
+            onClick = onTap,
+            onHold = onHold,
         ) {
-            // Back
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .tapOrHold(onTap = onBack, onHold = onBackHold),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-
-            VerticalDivider(
-                modifier = Modifier.fillMaxHeight(0.5f),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-            )
-
-            // Home
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .tapOrHold(onTap = onHome, onHold = onHomeHold),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Home,
-                    contentDescription = "Home",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-
-            VerticalDivider(
-                modifier = Modifier.fillMaxHeight(0.5f),
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-            )
-
-            // Menu
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(onClick = onMenu),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Menu,
-                    contentDescription = "Menu",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(24.dp))
         }
+    }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Key(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onBack, onBackHold)
+        Key(Icons.Outlined.Home, "Home", onHome, onHomeHold)
+        middle?.invoke()
+        Key(Icons.Outlined.Menu, "Menu", onMenu, null)
     }
 }
 
@@ -1134,43 +1018,28 @@ fun RemoteMediaRow(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier
-            .height(52.dp)
-            .padding(horizontal = 4.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 3.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-    ) {
-        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            listOf(
-                Triple(Icons.Outlined.SkipPrevious, "Previous", onPrevious),
-                Triple(Icons.Outlined.PlayArrow, "Play / Pause", onPlayPause),
-                Triple(Icons.Outlined.SkipNext, "Next", onNext),
-            ).forEachIndexed { index, (icon, label, action) ->
-                if (index > 0) {
-                    VerticalDivider(
-                        modifier = Modifier.fillMaxHeight(0.45f),
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(onClick = action),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(if (index == 1) 28.dp else 24.dp),
-                    )
-                }
-            }
+    PebbleBar(modifier = modifier.height(52.dp), style = PebbleStyle.Ghost) {
+        PebbleSegment(onClick = onPrevious) {
+            Icon(
+                Icons.Outlined.SkipPrevious,
+                contentDescription = "Previous",
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        PebbleSegment(onClick = onPlayPause) {
+            Icon(
+                Icons.Outlined.PlayArrow,
+                contentDescription = "Play / Pause",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        PebbleSegment(onClick = onNext) {
+            Icon(
+                Icons.Outlined.SkipNext,
+                contentDescription = "Next",
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

@@ -60,21 +60,27 @@
 
         <activity
             android:name=".SettingsActivity"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/title_activity_settings" />
         <activity
             android:name=".AddEditMacroActivity"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/title_activity_custom_remote" />
         <activity
             android:name=".AddRemoteActivity"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/title_activity_add_remote" />
         <activity
             android:name=".RemoteControlActivity"
+            android:windowSoftInputMode="adjustResize"
             android:label="@string/title_activity_remote_control" />
         <activity
             android:name=".AndroidTvRemoteActivity"
+            android:windowSoftInputMode="adjustResize"
             android:label="Android TV Remote" />
         <activity
             android:name=".HomeActivity"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.App.Starting"
             android:exported="true">
             <intent-filter>

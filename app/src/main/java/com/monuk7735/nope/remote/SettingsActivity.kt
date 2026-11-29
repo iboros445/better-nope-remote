@@ -100,7 +100,7 @@ class SettingsActivity : ComponentActivity() {
     fun SettingsRoot() {
         val vibrate by viewModel.vibrateSettingsValue.observeAsState(true)
         val darkMode by viewModel.darkModeSettingsValue.observeAsState(0)
-        val dynamicColor by viewModel.dynamicColorSettingsValue.observeAsState(true)
+        val dynamicColor by viewModel.dynamicColorSettingsValue.observeAsState(false)
         val preferCustomUi by viewModel.preferCustomUiGlobal.observeAsState(true)
         val textButtonsOnly by viewModel.textButtonsOnlySettingsValue.observeAsState(false)
 
@@ -167,8 +167,8 @@ class SettingsActivity : ComponentActivity() {
 
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 SwitchPreference(
-                                    title = "Dynamic Color",
-                                    summary = "Use Material 3 theme colors based on wallpaper",
+                                    title = "Wallpaper colours",
+                                    summary = "Tint the app with your wallpaper instead of the Midnight palette",
                                     icon = Icons.Outlined.Palette,
                                     value = dynamicColor,
                                     onValueChange = {

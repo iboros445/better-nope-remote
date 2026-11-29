@@ -20,6 +20,7 @@
 | **Redesigned remote screen**: Power + status in the now-playing card, media row, touchpad / D-pad sized to the screen, two-pane landscape layout. | 2026-11-28 |
 | **Collapsible top card**: tap the now-playing card (or its arrow) to fold it to one line and hide the app row, so the D-pad / touchpad can grow into the space (portrait). Remembered between sessions. | 2026-11-29 |
 | **Nicer custom layouts**: a full D-pad (arrows around OK) is drawn as one round D-pad, neighbouring keys join into pills (Back \| Home \| Menu), Volume / Channel up+down into a rocker, and buttons grow to fill their grid cell. | 2026-11-29 |
+| **Midnight redesign**: a new look for the whole app. Deep ink (or porcelain) palette with one accent, the Plus Jakarta Sans typeface, raised "pebble" keys that squish when pressed, a round D-pad with a glowing OK, a now-playing card tinted with the colour of the app on the TV, a thumb-friendly key order (Back · Home · 🎤 · Menu, media, numbers · volume · more), 6-box pairing-code entry, animated connecting / searching states, a new home screen with TV cards and live status, restyled settings, and a new app icon. Wallpaper colours are now opt-in (Settings → Appearance). | 2026-11-29 |
 | **Voice search with the phone mic**: hold the 🎤 button (or tap to start / tap to send) to talk to the TV's Assistant. Audio is streamed over the remote protocol (16-bit mono 8 kHz); a setting switches the byte order for TVs that hear nothing. Verified on an ODROID-N2+ running Android TV Remote Service 7.x, which needs big-endian audio. | 2026-11-28 |
 
 ### Install
@@ -29,6 +30,11 @@ to [Obtainium](https://github.com/ImranR98/Obtainium) / Discoverium to get updat
 
 Release APKs are signed with this fork's own key, so they cannot be installed over Nope Remote from F-Droid
 (they are a separate app anyway).
+
+### Fonts
+
+The app bundles [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) under the SIL Open Font License 1.1
+(see [licenses/PlusJakartaSans-OFL.txt](licenses/PlusJakartaSans-OFL.txt)).
 
 ### Note on the IR database
 

@@ -1,5 +1,17 @@
 package com.monuk7735.nope.remote.composables
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.outlined.KeyboardAlt
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Gamepad
+import androidx.compose.material.icons.outlined.Link
+import com.monuk7735.nope.remote.ui.theme.LiveGreen
 import com.monuk7735.nope.remote.service.TvRemoteTileService
 import android.provider.Settings
 import android.content.Intent
@@ -166,44 +178,19 @@ fun AndroidTvRemoteScreen(
     val currentSession = session
 
     if (currentSession == null) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = deviceName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Back",
-                            )
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+        AuroraBackground(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                RemoteTopBar(title = deviceName, onBack = onBack)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(48.dp))
-                    Text(
-                        text = "Loading remote...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    StateMessage(
+                        orb = { SignalOrb(icon = Icons.Outlined.Tv, tone = OrbTone.Searching) },
+                        title = "Waking up the remote",
+                        message = null,
                     )
                 }
             }
@@ -488,6 +475,7 @@ private fun AndroidTvRemoteContent(
 
     // Pairing dialog state
     var showPairingDialog by remember { mutableStateOf(false) }
+    var showPairedCelebration by remember { mutableStateOf(false) }
     var isPairingLoading by remember { mutableStateOf(false) }
     var pairingPin by remember { mutableStateOf("") }
     var pairingError by remember { mutableStateOf<String?>(null) }
@@ -604,7 +592,8 @@ private fun AndroidTvRemoteContent(
                 showPairingDialog = false
                 pairingStatus = PairingStatus.IDLE
                 isPaired = true
-                Toast.makeText(context, "Pairing successful", Toast.LENGTH_SHORT).show()
+                vibrate()
+                showPairedCelebration = true
                 client.connect(host)
             } else {
                 pairingStatus = PairingStatus.FAILED
@@ -691,264 +680,256 @@ private fun AndroidTvRemoteContent(
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (isEditingLayout) "Edit Layout" else deviceName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+    fun saveLayout() {
+        val currentDevice = localTvDevice ?: baseTvDevice
+        val onScreen = currentDevice.getEffectiveOnScreenButtons()
+
+        val outOfBoundsButtons = onScreen.filter {
+            it.gridCol == null ||
+                it.gridCol !in 0 until gridHCount ||
+                it.gridRow == null ||
+                it.gridRow !in 0 until gridVCount
+        }
+
+        val collidingSlots = onScreen.filter {
+            it.gridCol != null &&
+                it.gridRow != null &&
+                it.gridCol in 0 until gridHCount &&
+                it.gridRow in 0 until gridVCount
+        }.groupBy { it.gridCol to it.gridRow }
+            .filter { it.value.size > 1 }
+
+        val reservedCornerButtons = onScreen.filter {
+            it.gridCol != null &&
+                it.gridRow != null &&
+                (
+                    (it.gridCol == 0 && it.gridRow == gridVCount - 1) ||
+                        (
+                            it.gridCol == gridHCount - 1 &&
+                                it.gridRow == gridVCount - 1
+                            )
                     )
+        }
+
+        if (outOfBoundsButtons.isNotEmpty() ||
+            collidingSlots.isNotEmpty() ||
+            reservedCornerButtons.isNotEmpty()
+        ) {
+            val message = buildString {
+                if (outOfBoundsButtons.isNotEmpty()) {
+                    val names = outOfBoundsButtons.take(3)
+                        .joinToString { it.name }
+                    val extra = if (outOfBoundsButtons.size > 3) {
+                        " and ${outOfBoundsButtons.size - 3} more"
+                    } else {
+                        ""
+                    }
+                    val btnCount = outOfBoundsButtons.size
+                    append(
+                        "$btnCount button(s) ($names$extra) " +
+                            "are outside the current " +
+                            "${gridHCount}x$gridVCount grid. ",
+                    )
+                }
+                if (collidingSlots.isNotEmpty()) {
+                    append(
+                        "Some buttons are overlapping " +
+                            "in the same grid cell. ",
+                    )
+                }
+                if (reservedCornerButtons.isNotEmpty()) {
+                    append(
+                        "Bottom-left and bottom-right corners are reserved for Number and More Buttons. ",
+                    )
+                }
+                append(
+                    "Please place all buttons into " +
+                        "valid, empty grid cells or remove " +
+                        "them before saving.",
+                )
+            }
+            validationErrorMessage = message
+            showValidationErrorDialog = true
+        } else {
+            val deviceToSave = currentDevice.copy(
+                onScreenButtons =
+                currentDevice.getEffectiveOnScreenButtons(),
+                offScreenButtons =
+                currentDevice.getEffectiveOffScreenButtons(),
+                gridHCount = gridHCount,
+                gridVCount = gridVCount,
+            )
+            scope.launch(Dispatchers.IO) {
+                db.wifiRemoteDao().insertOrUpdate(deviceToSave)
+            }
+            isEditingLayout = false
+            localTvDevice = null
+            vibrate()
+            Toast.makeText(context, "Layout saved", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startEditingLayout() {
+        localTvDevice = baseTvDevice.copy(
+            onScreenButtons = baseTvDevice.getEffectiveOnScreenButtons(),
+            offScreenButtons = baseTvDevice.getEffectiveOffScreenButtons(),
+        )
+        gridHCount = baseTvDevice.gridHCount
+        gridVCount = baseTvDevice.gridVCount
+        isEditingLayout = true
+    }
+
+    val voiceSupported by client.voiceSupported.collectAsState()
+    val canTalk = isPaired && voiceSupported &&
+        connectionState is AndroidTvClient.ConnectionState.Connected
+    val micKey: (@Composable () -> Unit)? = if (canTalk) {
+        {
+            VoiceMicButton(
+                client = client,
+                bigEndian = prefs.getBoolean("pref_android_tv_voice_big_endian", true),
+                onFeedback = { vibrate() },
+                size = 60.dp,
+            )
+        }
+    } else {
+        null
+    }
+    // The mic sits with Back/Home on the built-in layouts; custom grids keep it in the top bar.
+    val micInControls = baseTvDevice.onScreenButtons == null || (showTouchpad && dpadMode == 1)
+
+    // The remote quietly takes on the colour of what's playing.
+    val tvIsOn by client.isOn.collectAsState()
+    val ambientTint = nowPlayingTint(tvCurrentApp, tvIsOn)
+
+    AuroraBackground(modifier = Modifier.fillMaxSize(), tint = if (isPaired) ambientTint else null) {
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            RemoteTopBar(
+                title = if (isEditingLayout) "Edit layout" else deviceName,
+                onBack = {
+                    if (isEditingLayout) {
+                        if (hasChanges) {
+                            showDiscardDialog = true
+                        } else {
+                            isEditingLayout = false
+                            localTvDevice = null
+                        }
+                    } else {
+                        onBack()
+                    }
                 },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (isEditingLayout) {
-                                if (hasChanges) {
-                                    showDiscardDialog = true
-                                } else {
-                                    isEditingLayout = false
-                                    localTvDevice = null
-                                }
-                            } else {
-                                onBack()
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
+                status = {
+                    if (isEditingLayout) {
+                        Text(
+                            text = "Drag keys into place",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (isPaired) {
+                        ConnectionStatusLine(
+                            state = connectionState,
+                            onReconnect = { client.connect(host) },
                         )
                     }
                 },
                 actions = {
                     if (isEditingLayout) {
-                        IconButton(onClick = { showGridSettings = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.GridOn,
-                                contentDescription = "Grid Settings",
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val currentDevice = localTvDevice ?: baseTvDevice
-                                val onScreen = currentDevice.getEffectiveOnScreenButtons()
-
-                                val outOfBoundsButtons = onScreen.filter {
-                                    it.gridCol == null ||
-                                        it.gridCol !in 0 until gridHCount ||
-                                        it.gridRow == null ||
-                                        it.gridRow !in 0 until gridVCount
-                                }
-
-                                val collidingSlots = onScreen.filter {
-                                    it.gridCol != null &&
-                                        it.gridRow != null &&
-                                        it.gridCol in 0 until gridHCount &&
-                                        it.gridRow in 0 until gridVCount
-                                }.groupBy { it.gridCol to it.gridRow }
-                                    .filter { it.value.size > 1 }
-
-                                val reservedCornerButtons = onScreen.filter {
-                                    it.gridCol != null &&
-                                        it.gridRow != null &&
-                                        (
-                                            (it.gridCol == 0 && it.gridRow == gridVCount - 1) ||
-                                                (
-                                                    it.gridCol == gridHCount - 1 &&
-                                                        it.gridRow == gridVCount - 1
-                                                    )
-                                            )
-                                }
-
-                                if (outOfBoundsButtons.isNotEmpty() ||
-                                    collidingSlots.isNotEmpty() ||
-                                    reservedCornerButtons.isNotEmpty()
-                                ) {
-                                    val message = buildString {
-                                        if (outOfBoundsButtons.isNotEmpty()) {
-                                            val names = outOfBoundsButtons.take(3)
-                                                .joinToString { it.name }
-                                            val extra = if (outOfBoundsButtons.size > 3) {
-                                                " and ${outOfBoundsButtons.size - 3} more"
-                                            } else {
-                                                ""
-                                            }
-                                            val btnCount = outOfBoundsButtons.size
-                                            append(
-                                                "$btnCount button(s) ($names$extra) " +
-                                                    "are outside the current " +
-                                                    "${gridHCount}x$gridVCount grid. ",
-                                            )
-                                        }
-                                        if (collidingSlots.isNotEmpty()) {
-                                            append(
-                                                "Some buttons are overlapping " +
-                                                    "in the same grid cell. ",
-                                            )
-                                        }
-                                        if (reservedCornerButtons.isNotEmpty()) {
-                                            append(
-                                                "Bottom-left and bottom-right corners are reserved for Number and More Buttons. ",
-                                            )
-                                        }
-                                        append(
-                                            "Please place all buttons into " +
-                                                "valid, empty grid cells or remove " +
-                                                "them before saving.",
-                                        )
-                                    }
-                                    validationErrorMessage = message
-                                    showValidationErrorDialog = true
-                                } else {
-                                    val deviceToSave = currentDevice.copy(
-                                        onScreenButtons =
-                                        currentDevice.getEffectiveOnScreenButtons(),
-                                        offScreenButtons =
-                                        currentDevice.getEffectiveOffScreenButtons(),
-                                        gridHCount = gridHCount,
-                                        gridVCount = gridVCount,
-                                    )
-                                    scope.launch(Dispatchers.IO) {
-                                        db.wifiRemoteDao().insertOrUpdate(deviceToSave)
-                                    }
-                                    isEditingLayout = false
-                                    localTvDevice = null
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Save,
-                                contentDescription = "Save",
-                            )
-                        }
+                        PebbleIconButton(
+                            icon = Icons.Outlined.GridOn,
+                            contentDescription = "Grid Settings",
+                            onClick = { showGridSettings = true },
+                        )
+                        PebbleIconButton(
+                            icon = Icons.Outlined.Check,
+                            contentDescription = "Save",
+                            style = PebbleStyle.Accent,
+                            onClick = { saveLayout() },
+                        )
                     } else {
-                        val voiceSupported by client.voiceSupported.collectAsState()
-                        if (isPaired && voiceSupported &&
-                            connectionState is AndroidTvClient.ConnectionState.Connected
-                        ) {
+                        if (micKey != null && !micInControls) {
                             VoiceMicButton(
                                 client = client,
                                 bigEndian = prefs.getBoolean("pref_android_tv_voice_big_endian", true),
                                 onFeedback = { vibrate() },
+                                size = 44.dp,
                             )
                         }
-                        if (isPaired && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            IconButton(onClick = {
-                                vibrate()
-                                toggleLiveRemote()
-                            }) {
-                                Icon(
-                                    imageVector = if (isLiveRemote) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                    contentDescription = if (isLiveRemote) {
-                                        "Remove remote from status bar"
-                                    } else {
-                                        "Pin remote to status bar"
-                                    },
-                                    tint = if (isLiveRemote) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
-                        }
-                        if (dpadMode == 1) {
-                            IconButton(onClick = { showTouchpad = !showTouchpad }) {
-                                Icon(
-                                    imageVector = if (showTouchpad) {
-                                        Icons.Outlined.GridOn
-                                    } else {
-                                        Icons.Outlined.TouchApp
-                                    },
-                                    contentDescription = "Switch Layout",
-                                )
-                            }
+                        if (dpadMode == 1 && isPaired) {
+                            PebbleIconButton(
+                                icon = if (showTouchpad) Icons.Outlined.Gamepad else Icons.Outlined.TouchApp,
+                                contentDescription = if (showTouchpad) "Show D-pad" else "Show touchpad",
+                                onClick = {
+                                    vibrate()
+                                    showTouchpad = !showTouchpad
+                                },
+                            )
                         }
                         if (isPaired) {
-                            IconButton(
-                                onClick = {
-                                    localTvDevice = baseTvDevice.copy(
-                                        onScreenButtons =
-                                        baseTvDevice.getEffectiveOnScreenButtons(),
-                                        offScreenButtons =
-                                        baseTvDevice.getEffectiveOffScreenButtons(),
-                                    )
-                                    gridHCount = baseTvDevice.gridHCount
-                                    gridVCount = baseTvDevice.gridVCount
-                                    isEditingLayout = true
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "Edit Layout",
+                            var menuOpen by remember { mutableStateOf(false) }
+                            Box {
+                                PebbleIconButton(
+                                    icon = Icons.Outlined.MoreHoriz,
+                                    contentDescription = "More options",
+                                    onClick = { menuOpen = true },
                                 )
-                            }
-                            when (connectionState) {
-                                is AndroidTvClient.ConnectionState.Connected -> {
-                                    // Compact status: details live in the now-playing card.
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(start = 4.dp, end = 16.dp)
-                                            .size(10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF4CAF50)),
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                    shape = RoundedCornerShape(20.dp),
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(if (isLiveRemote) "Unpin from status bar" else "Pin to status bar")
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (isLiveRemote) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                    contentDescription = null,
+                                                    tint = if (isLiveRemote) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                )
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                vibrate()
+                                                toggleLiveRemote()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Edit layout") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            startEditingLayout()
+                                        },
                                     )
-                                }
-                                is AndroidTvClient.ConnectionState.Connecting -> {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(
-                                            alpha = 0.5f,
-                                        ),
-                                        modifier = Modifier.padding(end = 12.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(
-                                                horizontal = 10.dp,
-                                                vertical = 6.dp,
-                                            ),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(12.dp),
-                                                strokeWidth = 2.dp,
-                                                color = MaterialTheme.colorScheme.primary,
+                                    DropdownMenuItem(
+                                        text = { Text("Keyboard") },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Outlined.KeyboardAlt,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Connecting...",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    OutlinedButton(
-                                        onClick = { client.connect(host) },
-                                        contentPadding = PaddingValues(
-                                            horizontal = 12.dp,
-                                            vertical = 4.dp,
-                                        ),
-                                        shape = CircleShape,
-                                        modifier = Modifier.padding(end = 12.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Reconnect",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                    }
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            showKeyboardDialog = true
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -966,7 +947,7 @@ private fun AndroidTvRemoteContent(
                     connectionLabel = null,
                     onFeedback = { vibrate() },
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
                         .animateContentSize(),
                     onPower = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_POWER) },
                     // Folding only matters in portrait, where the header steals D-pad space.
@@ -1012,87 +993,27 @@ private fun AndroidTvRemoteContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     ) {
                         // Gesture touchpad: takes the free space (Power lives in the now-playing card).
                         AndroidTvTouchpad(
                             modifier = Modifier
                                 .weight(1f, fill = false)
-                                .heightIn(min = 160.dp, max = 420.dp),
+                                .heightIn(min = 160.dp, max = 400.dp),
                             onSendKey = { sendKey(it) },
                             onHoldCenter = { pressed ->
                                 sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)
                             },
                         )
-
-                        // System Row: Joined Back | Home | Menu
-                        RemoteSystemButtonsRow(
-                            onBack = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK) },
-                            onHome = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_HOME) },
-                            onMenu = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MENU) },
-                            modifier = Modifier.fillMaxWidth(0.92f),
-                            onBackHold = { pressed ->
-                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_BACK, pressed)
-                            },
-                            onHomeHold = { pressed ->
-                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_HOME, pressed)
-                            },
+                        AndroidTvRemoteKeys(
+                            tvDevice = baseTvDevice,
+                            onSendKey = { sendKey(it) },
+                            onOpenKeyboard = { showKeyboardDialog = true },
+                            onSendKeyHold = { key, pressed -> sendKeyHold(key, pressed) },
+                            micKey = micKey,
                         )
-
-                        RemoteMediaRow(
-                            onPrevious = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PREVIOUS) },
-                            onPlayPause = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_PLAY_PAUSE) },
-                            onNext = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_MEDIA_NEXT) },
-                            modifier = Modifier.fillMaxWidth(0.7f),
-                        )
-
-                        // Bottom Controls: Numbers on left, Joined Volume in center, Extras on right
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val digits = baseTvDevice.getAllDigits()
-                            if (digits.isNotEmpty()) {
-                                AndroidTvButtonDigits(
-                                    digitButtons = digits,
-                                    size = 64.dp,
-                                    onClick = { button ->
-                                        button.getRemoteKeyCode()?.let { sendKey(it) }
-                                    },
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.size(64.dp))
-                            }
-
-                            RemoteVolumePill(
-                                onVolumeUp = {
-                                    sendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_UP)
-                                },
-                                onVolumeDown = {
-                                    sendKey(Remotemessage.RemoteKeyCode.KEYCODE_VOLUME_DOWN)
-                                },
-                            )
-
-                            val offScreenNonDigits = baseTvDevice.getAllOffScreenNonDigits()
-                            if (offScreenNonDigits.isNotEmpty()) {
-                                AndroidTvButtonExtra(
-                                    extraButtons = offScreenNonDigits,
-                                    size = 64.dp,
-                                    onClick = { button ->
-                                        if (button.isKeyboardAction()) {
-                                            showKeyboardDialog = true
-                                        } else {
-                                            button.getRemoteKeyCode()?.let { sendKey(it) }
-                                        }
-                                    },
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.size(64.dp))
-                            }
-                        }
                     }
                 } else {
                     AndroidTvUniversalRemote(
@@ -1101,6 +1022,7 @@ private fun AndroidTvRemoteContent(
                         onSendKey = { sendKey(it) },
                         onOpenKeyboard = { showKeyboardDialog = true },
                         onSendKeyHold = { key, pressed -> sendKeyHold(key, pressed) },
+                        micKey = micKey,
                     )
                 }
             }
@@ -1149,218 +1071,89 @@ private fun AndroidTvRemoteContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues)
-                    .padding(32.dp),
+                    .padding(paddingValues),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    when (pairingStatus) {
-                        PairingStatus.PAIRING -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(48.dp),
-                                strokeWidth = 4.dp,
+                when (pairingStatus) {
+                    PairingStatus.PAIRING -> StateMessage(
+                        orb = { SignalOrb(icon = Icons.Outlined.Tv, tone = OrbTone.Searching) },
+                        title = "Pairing with $deviceName",
+                        message = "Look at your TV: a 6-character code will appear on the screen.",
+                    )
+                    PairingStatus.CANCELLED -> StateMessage(
+                        orb = { SignalOrb(icon = Icons.Outlined.Tv, tone = OrbTone.Idle) },
+                        title = "Pair once, control forever",
+                        message = "This TV needs a one-time pairing before your phone can control it.",
+                    ) {
+                        PrimaryPill(
+                            text = "Pair TV",
+                            icon = Icons.Outlined.Link,
+                            onClick = { startPairing() },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        PrimaryPill(
+                            text = "Go back",
+                            style = PebbleStyle.Ghost,
+                            onClick = onBack,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    PairingStatus.FAILED -> {
+                        val isNotFound = pairingErrorMessage
+                            ?.contains("find or reach", ignoreCase = true) == true
+                        StateMessage(
+                            orb = { SignalOrb(icon = Icons.Outlined.ErrorOutline, tone = OrbTone.Error) },
+                            title = if (isNotFound) "Can't find this TV" else "Pairing didn't work",
+                            message = pairingErrorMessage
+                                ?: "Could not pair with the TV. Please try again.",
+                        ) {
+                            PrimaryPill(
+                                text = "Try again",
+                                icon = Icons.Outlined.Refresh,
+                                onClick = { startPairing() },
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Text(
-                                text = "Pairing",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Follow the prompt on your TV screen to pair",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
+                            PrimaryPill(
+                                text = "Go back",
+                                style = PebbleStyle.Ghost,
+                                onClick = onBack,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        PairingStatus.CANCELLED -> {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.size(72.dp),
+                    }
+                    PairingStatus.IDLE -> {
+                        val state = connectionState
+                        if (state is AndroidTvClient.ConnectionState.Error) {
+                            StateMessage(
+                                orb = { SignalOrb(icon = Icons.Outlined.ErrorOutline, tone = OrbTone.Error) },
+                                title = state.title,
+                                message = state.message,
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Tv,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(36.dp),
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Text(
-                                text = "Pairing Cancelled",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Pairing is required to control this TV.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedButton(
+                                PrimaryPill(
+                                    text = "Retry",
+                                    icon = Icons.Outlined.Refresh,
+                                    onClick = { client.connect(host) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                PrimaryPill(
+                                    text = "Go back",
+                                    style = PebbleStyle.Ghost,
                                     onClick = onBack,
-                                    shape = RoundedCornerShape(24.dp),
-                                ) {
-                                    Text("Go Back")
-                                }
-                                Button(
-                                    onClick = { startPairing() },
-                                    shape = RoundedCornerShape(24.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Pair TV")
-                                }
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
-                        }
-                        PairingStatus.FAILED -> {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.size(72.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.size(36.dp),
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(24.dp))
-                            val isNotFound = pairingErrorMessage
-                                ?.contains("find or reach", ignoreCase = true) == true
-                            Text(
-                                text = if (isNotFound) "Device Not Found" else "Pairing Failed",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error,
-                                textAlign = TextAlign.Center,
+                        } else {
+                            StateMessage(
+                                orb = { SignalOrb(icon = Icons.Outlined.Tv, tone = OrbTone.Searching) },
+                                title = "Connecting to $deviceName",
+                                message = "Make sure the TV is on and on the same network as this phone.",
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = pairingErrorMessage
-                                    ?: "Could not pair with the TV. Please try again.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(modifier = Modifier.height(24.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedButton(
-                                    onClick = onBack,
-                                    shape = RoundedCornerShape(24.dp),
-                                ) {
-                                    Text("Go Back")
-                                }
-                                Button(
-                                    onClick = { startPairing() },
-                                    shape = RoundedCornerShape(24.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Try Again")
-                                }
-                            }
-                        }
-                        PairingStatus.IDLE -> {
-                            val state = connectionState
-                            if (state is AndroidTvClient.ConnectionState.Error) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.size(72.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(36.dp),
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Text(
-                                    text = state.title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = state.message,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    OutlinedButton(
-                                        onClick = onBack,
-                                        shape = RoundedCornerShape(24.dp),
-                                    ) {
-                                        Text("Go Back")
-                                    }
-                                    Button(
-                                        onClick = { client.connect(host) },
-                                        shape = RoundedCornerShape(24.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Retry")
-                                    }
-                                }
-                            } else {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(48.dp),
-                                    strokeWidth = 4.dp,
-                                )
-                                Spacer(modifier = Modifier.height(24.dp))
-                                Text(
-                                    text = "Connecting...",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
                         }
                     }
                 }
             }
         }
+    }
     }
 
     // Keyboard sheet: opened by the Keyboard button, or automatically when the TV
@@ -1391,45 +1184,52 @@ private fun AndroidTvRemoteContent(
                 showPairingDialog = false
                 pairingStatus = PairingStatus.CANCELLED
             },
-            title = { Text("Pairing with TV") },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Tv,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
+            title = { Text("Enter the code on your TV", textAlign = TextAlign.Center) },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     if (isPairingLoading && activePairingSession == null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text("Initiating connection with TV...")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                "Asking the TV for a code…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     } else {
                         Text(
-                            text = "Enter the 6-character alphanumeric code " +
-                                "displayed on your TV screen:",
+                            text = "Type the 6 characters shown on $deviceName.",
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(20.dp))
+                        PairingCodeField(
                             value = pairingPin,
                             onValueChange = {
-                                if (it.length <= 6) pairingPin = it.uppercase()
+                                pairingPin = it
+                                pairingError = null
                             },
-                            label = { Text("6-character code") },
-                            placeholder = { Text("e.g. 1A2B3C") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Characters,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
                             isError = pairingError != null,
+                            onDone = { if (pairingPin.length == 6 && !isPairingLoading) submitPin(pairingPin) },
                         )
                         if (pairingError != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = pairingError ?: "",
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
@@ -1440,10 +1240,12 @@ private fun AndroidTvRemoteContent(
                     Button(
                         onClick = { submitPin(pairingPin) },
                         enabled = pairingPin.length == 6 && !isPairingLoading,
+                        shape = CircleShape,
                     ) {
                         if (isPairingLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                         } else {
@@ -1465,6 +1267,64 @@ private fun AndroidTvRemoteContent(
                 }
             },
         )
+    }
+
+    // Peak moment: pairing worked. A short, bouncy confirmation instead of a toast.
+    if (showPairedCelebration) {
+        LaunchedEffect(Unit) {
+            delay(1600)
+            showPairedCelebration = false
+        }
+        PairedCelebration(deviceName = deviceName)
+    }
+}
+
+@Composable
+private fun PairedCelebration(deviceName: String) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { visible = true }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 1f else 0.4f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessLow,
+        ),
+        label = "pairedScale",
+    )
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .clip(RoundedCornerShape(36.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 40.dp, vertical = 32.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(88.dp)
+                    .scale(scale)
+                    .shadow(24.dp, CircleShape, ambientColor = LiveGreen, spotColor = LiveGreen)
+                    .clip(CircleShape)
+                    .background(LiveGreen),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = Color(0xFF00281E),
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Paired", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Your phone is now a remote for $deviceName.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -1514,23 +1374,44 @@ private fun AndroidTvTouchpad(
     var activeDirection by remember { mutableStateOf<TouchpadDirection?>(null) }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val outlineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val gridDot = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
 
     Box(
         modifier = modifier
             .fillMaxWidth(0.85f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(32.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .clip(RoundedCornerShape(36.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.02f),
+                    ),
+                ),
+            )
+            .drawBehind {
+                // Faint dot grid: reads as a surface you can swipe on.
+                val step = 22.dp.toPx()
+                val r = 1.dp.toPx()
+                var y = step / 2
+                while (y < size.height) {
+                    var x = step / 2
+                    while (x < size.width) {
+                        drawCircle(gridDot, radius = r, center = Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            }
             .border(
-                width = 1.5.dp,
-                color =
-                if (isTouched) {
-                    primaryColor.copy(alpha = 0.6f)
+                width = if (isTouched) 1.5.dp else 1.dp,
+                brush = if (isTouched) {
+                    Brush.verticalGradient(listOf(primaryColor.copy(alpha = 0.7f), primaryColor.copy(alpha = 0.2f)))
                 } else {
-                    outlineColor.copy(alpha = 0.8f)
+                    Brush.verticalGradient(listOf(outlineColor.copy(alpha = 0.9f), outlineColor.copy(alpha = 0.2f)))
                 },
-                shape = RoundedCornerShape(32.dp),
+                shape = RoundedCornerShape(36.dp),
             )
             .pointerInput(Unit) {
                 val touchSlop = viewConfiguration.touchSlop
@@ -1688,8 +1569,12 @@ private fun AndroidTvTouchpad(
         Canvas(modifier = Modifier.fillMaxSize()) {
             touchPos?.let { pos ->
                 drawCircle(
-                    color = primaryColor.copy(alpha = 0.15f),
-                    radius = 36.dp.toPx(),
+                    brush = Brush.radialGradient(
+                        listOf(primaryColor.copy(alpha = 0.30f), Color.Transparent),
+                        center = pos,
+                        radius = 56.dp.toPx(),
+                    ),
+                    radius = 56.dp.toPx(),
                     center = pos,
                 )
                 drawCircle(
@@ -1801,7 +1686,7 @@ private fun AndroidTvTouchpad(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Swipe to move • Tap for OK",
+                text = "Swipe to move · Tap for OK · Two fingers for Back",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             )
