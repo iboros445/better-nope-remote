@@ -23,13 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Mouse
-import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +49,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.monuk7735.nope.remote.bluetooth.BluetoothAirMouse
+import com.monuk7735.nope.remote.cursor.TvCursor
 import com.monuk7735.nope.remote.composables.utils.AirMouseTracker
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -275,27 +272,25 @@ fun CursorTrackpad(
 /** Slim strip under the now-playing card while the cursor is on. */
 @Composable
 fun CursorStatusStrip(
-    state: BluetoothAirMouse.State,
+    state: TvCursor.State,
     hasGyro: Boolean,
     onFix: () -> Unit,
     onTurnOff: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (text, busy, needsFix) = when (state) {
-        is BluetoothAirMouse.State.Connected ->
+        TvCursor.State.Connected ->
             Triple(
                 if (hasGyro) "Cursor on · point the phone · OK clicks" else "Cursor on · drag the touchpad · OK clicks",
                 false,
                 false,
             )
-        is BluetoothAirMouse.State.Connecting -> Triple("Connecting to ${state.deviceName} over Bluetooth…", true, false)
-        BluetoothAirMouse.State.Starting, BluetoothAirMouse.State.Idle ->
-            Triple("Starting Bluetooth mouse…", true, false)
-        BluetoothAirMouse.State.NeedsPairing -> Triple("Cursor needs a one-time Bluetooth pairing", false, true)
-        BluetoothAirMouse.State.BluetoothOff -> Triple("Turn on Bluetooth for the cursor", false, true)
-        BluetoothAirMouse.State.NeedsPermission -> Triple("Allow Bluetooth for the cursor", false, true)
-        BluetoothAirMouse.State.Unsupported -> Triple("This phone can't be a Bluetooth mouse", false, true)
-        is BluetoothAirMouse.State.Failed -> Triple("Cursor not connected", false, true)
+        TvCursor.State.Connecting, TvCursor.State.Idle -> Triple("Starting the TV cursor…", true, false)
+        // The user answers the TV's prompt with this remote, so no dialog on top of it.
+        TvCursor.State.WaitingForApproval ->
+            Triple("On the TV: tick \"Always allow\", then press Allow", true, false)
+        TvCursor.State.DebuggingOff -> Triple("Turn on network debugging on the TV", false, true)
+        is TvCursor.State.Failed -> Triple("Cursor not connected", false, true)
     }
     Row(
         modifier = modifier
@@ -324,7 +319,7 @@ fun CursorStatusStrip(
             modifier = Modifier.weight(1f),
         )
         if (needsFix) {
-            TextButton(onClick = onFix) { Text("Set up") }
+            TextButton(onClick = onFix) { Text("Fix") }
         }
         PebbleIconButton(
             icon = Icons.Outlined.Close,
@@ -337,20 +332,14 @@ fun CursorStatusStrip(
 }
 
 /**
- * One-time setup / troubleshooting for the cursor: explains that the phone becomes a Bluetooth
- * mouse, makes it visible so the TV can pair it as an accessory, or lets the user pick a TV the
- * phone is already paired with.
+ * Explains what the cursor needs when it can't connect: network debugging on the TV
+ * (the cursor is a virtual mouse started over ADB), and allowing this phone once.
  */
 @Composable
 fun CursorSetupDialog(
-    state: BluetoothAirMouse.State,
+    state: TvCursor.State,
     tvName: String,
-    pairedDevices: List<BluetoothAirMouse.PairedDevice>,
-    onMakeVisible: () -> Unit,
-    onTurnOnBluetooth: () -> Unit,
-    onAllow: () -> Unit,
     onRetry: () -> Unit,
-    onChoose: (BluetoothAirMouse.PairedDevice) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -359,92 +348,41 @@ fun CursorSetupDialog(
         title = { Text("TV cursor") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                when (state) {
-                    BluetoothAirMouse.State.Unsupported -> Text(
-                        "This phone can't act as a Bluetooth mouse (it needs Android 9 or newer with " +
-                            "the Bluetooth HID profile), so the cursor isn't available.",
+                if (state is TvCursor.State.Failed) {
+                    Text(state.message)
+                } else {
+                    Text(
+                        "The cursor works like an air-mouse remote: it plugs a virtual mouse into " +
+                            "$tvName over the network, so the TV shows its own pointer. For that the TV " +
+                            "needs network debugging on (once):",
                     )
-                    BluetoothAirMouse.State.BluetoothOff -> Text(
-                        "The cursor works like an air-mouse remote: your phone becomes a Bluetooth " +
-                            "mouse for the TV. Turn on Bluetooth to use it.",
-                    )
-                    BluetoothAirMouse.State.NeedsPermission -> Text(
-                        "The cursor makes your phone a Bluetooth mouse for the TV, so it needs the " +
-                            "Nearby devices (Bluetooth) permission.",
-                    )
-                    is BluetoothAirMouse.State.Failed -> Text(state.message)
-                    else -> Text(
-                        "The cursor works like an air-mouse remote: your phone becomes a Bluetooth " +
-                            "mouse, and $tvName shows its own pointer. Pair once:",
-                    )
-                }
-                if (state == BluetoothAirMouse.State.NeedsPairing || state is BluetoothAirMouse.State.Failed) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SetupStep("1", "Keep this screen open and tap Make phone visible.")
+                        SetupStep(
+                            "1",
+                            "On the TV open Settings → System → About and click Build (or Android TV OS " +
+                                "build) 7 times to unlock Developer options.",
+                        )
                         SetupStep(
                             "2",
-                            "On $tvName open Settings → Remotes & Accessories → Pair accessory " +
-                                "(or Add accessory).",
+                            "In Settings → System → Developer options turn on USB debugging and " +
+                                "ADB over network (called Network debugging on some TVs).",
                         )
-                        SetupStep("3", "Pick this phone on the TV and accept the pairing on both.")
+                        SetupStep(
+                            "3",
+                            "Tap Try again. The first time, the TV asks \"Allow debugging?\": tick " +
+                                "Always allow and choose Allow, using this remote.",
+                        )
                     }
-                    PrimaryPill(
-                        text = "Make phone visible",
-                        icon = Icons.Outlined.Bluetooth,
-                        onClick = onMakeVisible,
-                        modifier = Modifier.fillMaxWidth(),
+                    Text(
+                        "TVs that only offer Wireless debugging with a pairing code aren't supported yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (pairedDevices.isNotEmpty()) {
-                        HorizontalDivider()
-                        Text(
-                            "Already paired? Choose your TV:",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Column {
-                            pairedDevices.take(6).forEach { dev ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onChoose(dev) }
-                                        .padding(vertical = 10.dp, horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Tv,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(dev.name, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
                 }
             }
         },
-        confirmButton = {
-            when (state) {
-                BluetoothAirMouse.State.BluetoothOff ->
-                    TextButton(onClick = onTurnOnBluetooth) { Text("Turn on Bluetooth") }
-                BluetoothAirMouse.State.NeedsPermission ->
-                    TextButton(onClick = onAllow) { Text("Allow") }
-                is BluetoothAirMouse.State.Failed ->
-                    TextButton(onClick = onRetry) { Text("Try again") }
-                else -> TextButton(onClick = onDismiss) { Text("Close") }
-            }
-        },
-        dismissButton = if (state is BluetoothAirMouse.State.Failed ||
-            state == BluetoothAirMouse.State.BluetoothOff ||
-            state == BluetoothAirMouse.State.NeedsPermission
-        ) {
-            { TextButton(onClick = onDismiss) { Text("Not now") } }
-        } else {
-            null
-        },
+        confirmButton = { TextButton(onClick = onRetry) { Text("Try again") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
     )
 }
 
