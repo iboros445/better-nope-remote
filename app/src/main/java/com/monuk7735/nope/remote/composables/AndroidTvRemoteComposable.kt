@@ -10,7 +10,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Gamepad
-import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Mouse
+import android.bluetooth.BluetoothAdapter
+import com.monuk7735.nope.remote.bluetooth.BluetoothAirMouse
 import androidx.compose.material.icons.outlined.Link
 import com.monuk7735.nope.remote.ui.theme.LiveGreen
 import com.monuk7735.nope.remote.service.TvRemoteTileService
@@ -255,19 +257,21 @@ private fun AndroidTvRemoteContent(
     var validationErrorMessage by remember { mutableStateOf("") }
     var layoutLimits by remember { mutableStateOf(Rect(Offset.Zero, 0f)) }
     var showTouchpad by remember(dpadMode) { mutableStateOf(dpadMode == 1) }
-    // Air remote: point the phone to move the TV's focus (needs a gyroscope).
+    // Cursor: like an air-mouse remote's cursor button. The phone becomes a Bluetooth mouse, so
+    // the TV shows a real pointer; pointing the phone (gyroscope) or the touchpad moves it.
+    val cursorSupported = remember(context) { BluetoothAirMouse.isPlatformSupported(context) }
     val hasAirSensors = remember(context) { hasAirRemoteSensors(context) }
-    var airMode by remember {
-        mutableStateOf(prefs.getBoolean("pref_android_tv_air_mode", false))
-    }
     var airSensitivity by remember {
         mutableIntStateOf(prefs.getInt("pref_android_tv_air_sensitivity", 1))
     }
-    val showAir = airMode && hasAirSensors
-    fun setAirMode(on: Boolean) {
-        airMode = on
-        prefs.edit().putBoolean("pref_android_tv_air_mode", on).apply()
-    }
+    var cursorOn by remember { mutableStateOf(false) }
+    // Keep the Bluetooth link up while this screen is open once the cursor was used,
+    // so turning it back on is instant.
+    var cursorLink by remember { mutableStateOf(false) }
+    var cursorAttempt by remember { mutableIntStateOf(0) }
+    var showCursorSetup by remember { mutableStateOf(false) }
+    val mouseState by BluetoothAirMouse.state.collectAsState()
+    val cursorReady = cursorOn && mouseState is BluetoothAirMouse.State.Connected
     var headerCollapsed by remember {
         mutableStateOf(prefs.getBoolean("pref_android_tv_header_collapsed", false))
     }
@@ -314,11 +318,22 @@ private fun AndroidTvRemoteContent(
 
     fun sendKey(key: Remotemessage.RemoteKeyCode) {
         vibrate()
+        // With the cursor on, OK clicks where the pointer is (like an air mouse).
+        if (cursorReady && key == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER) {
+            BluetoothAirMouse.click()
+            return
+        }
         client.sendKey(key)
     }
 
     // Long-press: START_LONG when the hold begins, END_LONG when the finger lifts.
     fun sendKeyHold(key: Remotemessage.RemoteKeyCode, pressed: Boolean) {
+        if (cursorReady && key == Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER) {
+            // Holding OK holds the mouse button, so pointing while holding drags.
+            if (pressed) vibrate()
+            BluetoothAirMouse.setLeftButton(pressed)
+            return
+        }
         if (pressed) {
             vibrate()
             client.sendKey(key, Remotemessage.RemoteDirection.START_LONG)
@@ -536,6 +551,103 @@ private fun AndroidTvRemoteContent(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Cursor (Bluetooth air mouse) lifecycle: up while this screen is visible and the cursor
+    // has been used; down when the screen goes away or the app is in the background.
+    val bluetoothPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        if (result.values.all { it }) {
+            cursorOn = true
+            cursorLink = true
+            cursorAttempt++
+        } else {
+            Toast.makeText(context, "Allow Nearby devices to use the TV cursor", Toast.LENGTH_LONG).show()
+        }
+    }
+    val enableBluetooth = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { cursorAttempt++ }
+    val makeDiscoverable = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { }
+    fun toggleCursor() {
+        vibrate()
+        if (cursorOn) {
+            cursorOn = false
+            return
+        }
+        if (!BluetoothAirMouse.hasPermission(context)) {
+            bluetoothPermission.launch(BluetoothAirMouse.permissions)
+            return
+        }
+        cursorOn = true
+        cursorLink = true
+        cursorAttempt++
+    }
+    LaunchedEffect(cursorLink, isInForeground, cursorAttempt) {
+        if (cursorLink && isInForeground) {
+            BluetoothAirMouse.start(context, host, deviceName)
+        } else if (!isInForeground) {
+            BluetoothAirMouse.stop()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { BluetoothAirMouse.stop() }
+    }
+    // Ask for setup when the cursor is on but can't connect by itself.
+    LaunchedEffect(mouseState, cursorOn) {
+        if (!cursorOn) return@LaunchedEffect
+        when (mouseState) {
+            is BluetoothAirMouse.State.Connected -> {
+                showCursorSetup = false
+                BluetoothAirMouse.nudge() // Shows the TV's pointer straight away.
+            }
+            BluetoothAirMouse.State.NeedsPairing,
+            BluetoothAirMouse.State.BluetoothOff,
+            BluetoothAirMouse.State.NeedsPermission,
+            BluetoothAirMouse.State.Unsupported,
+            is BluetoothAirMouse.State.Failed,
+            -> showCursorSetup = true
+            else -> {}
+        }
+    }
+    // Point the phone: the gyroscope moves the TV's pointer while the cursor is on.
+    AirMouseSensorEffect(
+        enabled = cursorReady && isInForeground && hasAirSensors,
+        sensitivity = airSensitivity,
+        onMove = { dx, dy -> BluetoothAirMouse.move(dx, dy) },
+    )
+    if (showCursorSetup && cursorOn) {
+        CursorSetupDialog(
+            state = mouseState,
+            tvName = deviceName,
+            pairedDevices = remember(mouseState) { BluetoothAirMouse.pairedDevices(context) },
+            onMakeVisible = {
+                makeDiscoverable.launch(
+                    Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180),
+                )
+            },
+            onTurnOnBluetooth = {
+                showCursorSetup = false
+                enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            },
+            onAllow = {
+                showCursorSetup = false
+                bluetoothPermission.launch(BluetoothAirMouse.permissions)
+            },
+            onRetry = {
+                showCursorSetup = false
+                cursorAttempt++
+            },
+            onChoose = { dev ->
+                showCursorSetup = false
+                BluetoothAirMouse.connectTo(context, dev.address)
+            },
+            onDismiss = { showCursorSetup = false },
+        )
     }
 
     // While the remote is on screen, keep retrying a dropped connection every few
@@ -812,7 +924,7 @@ private fun AndroidTvRemoteContent(
         null
     }
     // The mic sits with Back/Home on the built-in layouts; custom grids keep it in the top bar.
-    val micInControls = baseTvDevice.onScreenButtons == null || (showTouchpad && dpadMode == 1) || showAir
+    val micInControls = baseTvDevice.onScreenButtons == null || showTouchpad
 
     // The remote quietly takes on the colour of what's playing.
     val tvIsOn by client.isOn.collectAsState()
@@ -872,17 +984,15 @@ private fun AndroidTvRemoteContent(
                                 size = 44.dp,
                             )
                         }
-                        if (showAir && isPaired) {
+                        if (cursorSupported && isPaired) {
                             PebbleIconButton(
-                                icon = Icons.Outlined.Gamepad,
-                                contentDescription = "Leave air remote",
-                                style = PebbleStyle.Accent,
-                                onClick = {
-                                    vibrate()
-                                    setAirMode(false)
-                                },
+                                icon = Icons.Outlined.Mouse,
+                                contentDescription = if (cursorOn) "Turn cursor off" else "Cursor",
+                                style = if (cursorOn) PebbleStyle.Accent else PebbleStyle.Ghost,
+                                onClick = { toggleCursor() },
                             )
-                        } else if (dpadMode == 1 && isPaired) {
+                        }
+                        if (isPaired) {
                             PebbleIconButton(
                                 icon = if (showTouchpad) Icons.Outlined.Gamepad else Icons.Outlined.TouchApp,
                                 contentDescription = if (showTouchpad) "Show D-pad" else "Show touchpad",
@@ -926,27 +1036,6 @@ private fun AndroidTvRemoteContent(
                                                 menuOpen = false
                                                 vibrate()
                                                 toggleLiveRemote()
-                                            },
-                                        )
-                                    }
-                                    if (hasAirSensors) {
-                                        DropdownMenuItem(
-                                            text = { Text(if (showAir) "Leave air remote" else "Air remote") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Outlined.Sensors,
-                                                    contentDescription = null,
-                                                    tint = if (showAir) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                )
-                                            },
-                                            onClick = {
-                                                menuOpen = false
-                                                vibrate()
-                                                setAirMode(!showAir)
                                             },
                                         )
                                     }
@@ -1010,6 +1099,15 @@ private fun AndroidTvRemoteContent(
                         }
                     },
                 )
+                AnimatedVisibility(visible = cursorOn) {
+                    CursorStatusStrip(
+                        state = mouseState,
+                        hasGyro = hasAirSensors,
+                        onFix = { showCursorSetup = true },
+                        onTurnOff = { toggleCursor() },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                    )
+                }
                 AnimatedVisibility(visible = !(headerCollapsed && !isLandscape)) {
                     AppLauncherRow(
                         apps = launcherApps,
@@ -1037,31 +1135,7 @@ private fun AndroidTvRemoteContent(
                             vCount = gridVCount,
                         )
                     }
-                } else if (showAir) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    ) {
-                        // Air remote: hold the pad and point the phone.
-                        AirRemotePad(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .heightIn(min = 180.dp, max = 400.dp),
-                            onSendKey = { sendKey(it) },
-                            sensitivity = airSensitivity,
-                        )
-                        AndroidTvRemoteKeys(
-                            tvDevice = baseTvDevice,
-                            onSendKey = { sendKey(it) },
-                            onOpenKeyboard = { showKeyboardDialog = true },
-                            onSendKeyHold = { key, pressed -> sendKeyHold(key, pressed) },
-                            micKey = micKey,
-                        )
-                    }
-                } else if (showTouchpad && dpadMode == 1) {
+                } else if (showTouchpad) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1070,15 +1144,35 @@ private fun AndroidTvRemoteContent(
                         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     ) {
                         // Gesture touchpad: takes the free space (Power lives in the now-playing card).
-                        AndroidTvTouchpad(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .heightIn(min = 160.dp, max = 400.dp),
-                            onSendKey = { sendKey(it) },
-                            onHoldCenter = { pressed ->
-                                sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)
-                            },
-                        )
+                        // With the cursor on it becomes a trackpad for the TV's pointer.
+                        if (cursorReady) {
+                            CursorTrackpad(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .heightIn(min = 160.dp, max = 400.dp),
+                                onMove = { dx, dy -> BluetoothAirMouse.move(dx, dy) },
+                                onClick = {
+                                    vibrate()
+                                    BluetoothAirMouse.click()
+                                },
+                                onButton = { pressed ->
+                                    if (pressed) vibrate()
+                                    BluetoothAirMouse.setLeftButton(pressed)
+                                },
+                                onScroll = { BluetoothAirMouse.scroll(it) },
+                                onBack = { sendKey(Remotemessage.RemoteKeyCode.KEYCODE_BACK) },
+                            )
+                        } else {
+                            AndroidTvTouchpad(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .heightIn(min = 160.dp, max = 400.dp),
+                                onSendKey = { sendKey(it) },
+                                onHoldCenter = { pressed ->
+                                    sendKeyHold(Remotemessage.RemoteKeyCode.KEYCODE_DPAD_CENTER, pressed)
+                                },
+                            )
+                        }
                         AndroidTvRemoteKeys(
                             tvDevice = baseTvDevice,
                             onSendKey = { sendKey(it) },

@@ -237,9 +237,9 @@ class SettingsActivity : ComponentActivity() {
                                     .observeAsState(1)
                                 val airOptions = listOf("Low", "Medium", "High")
                                 SingleChoicePreference(
-                                    title = "Air remote sensitivity",
+                                    title = "Cursor speed",
                                     summary = airOptions.getOrElse(airSensitivity) { "Medium" } +
-                                        " · how little you need to move the phone per step (remote menu → Air remote)",
+                                        " · how far the TV's pointer moves when you point the phone (cursor button on the remote)",
                                     icon = Icons.Outlined.Sensors,
                                     options = airOptions,
                                     selectedOption = airSensitivity,
